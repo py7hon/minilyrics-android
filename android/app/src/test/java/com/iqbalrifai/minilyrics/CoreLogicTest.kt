@@ -38,7 +38,7 @@ fun main() {
 
     run("Parse.lrc parses synced lines, word tags, and duet alignment") {
         val lrc = """
-            [00:01.00]<00:01.00>Hello <00:01.50>world
+            [00:01.00][1]<00:01.00>Hello <00:01.50>world
             [00:03.00][2]Second singer line
             [00:05.00]End
         """.trimIndent()
@@ -47,6 +47,7 @@ fun main() {
         check(lines[0].text == "Hello world") { "Unexpected line 0 text: ${lines[0].text}" }
         check(lines[0].words.size == 2) { "Expected 2 words in line 0" }
         check(Parse.hasWordSync(lines)) { "Expected word sync to be detected" }
+        check(lines[0].align == -1) { "Expected duet singer 1 to align left (-1), got ${lines[0].align}" }
         check(lines[1].align == 1) { "Expected duet singer 2 to align right (+1), got ${lines[1].align}" }
     }
 
