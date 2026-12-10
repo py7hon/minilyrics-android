@@ -1,0 +1,18 @@
+name: Provider Health Check
+
+on:
+  schedule:
+    - cron: '0 0 * * 1' # Weekly on Monday 00:00 UTC
+  workflow_dispatch:
+
+jobs:
+  check-providers:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check lyric provider endpoints
+        run: |
+          chmod +x android/check_providers.sh
+          ./android/check_providers.sh

@@ -1,0 +1,36 @@
+Minilyrics
+Copyright (c) 2026 py7hon (Muhammad Iqbal Rifai)
+
+This product is licensed under the MIT License. See the LICENSE file.
+
+Third-party notices
+-------------------
+
+MiniLyrics V2
+  Original Windows application by py7hon.
+  https://github.com/py7hon/minilyricsv2
+  Licensed under the MIT License.
+
+MorpheApp/morphe-patches
+  Lyrics provider behaviour was informed by the public description of the
+  Morphe third-party lyrics patch. Provider endpoints were reimplemented
+  from scratch for this project; no Morphe source code is included.
+  https://github.com/MorpheApp/morphe-patches
+  Morphe code is licensed under GPLv3 with additional terms in its NOTICE.
+
+Lyrics providers
+  Synced lyrics are fetched at runtime from third-party providers, including
+  LRCLIB, Apple Music lyrics via public endpoints, LyricsPlus, LrcRed,
+  bLyrics, Unison, AMLL, NetEase, and RMM. Lyrics and other music metadata
+  remain the property of their respective rights holders. This project does
+  not bundle or redistribute lyric content.
+
+Google Fonts
+  Fonts are downloaded on demand from Google Fonts and are not bundled with
+  this project. Each font is licensed under its own license, typically the
+  SIL Open Font License 1.1 or Apache License 2.0.
+  https://fonts.google.com
+
+LyricGlow
+  AOD behaviour was inspired by the public description at lyricglow.com.
+  No LyricGlow code or assets are included.

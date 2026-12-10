@@ -1,0 +1,160 @@
+package com.iqbalrifai.minilyrics
+
+/**
+ * Pure-JVM unit tests for core state machines, lyric parsers, transitions, and effect bounds.
+ * Compiled and executed with kotlinc + java (no Gradle/JUnit required).
+ */
+fun main() {
+    var passed = 0
+    fun run(name: String, block: () -> Unit) {
+        block()
+        passed++
+        println("[PASS] $name")
+    }
+
+    run("AodPowerGate prevents power-button loop across wake/lockscreen") {
+        val gate = AodPowerGate()
+        gate.noteInitialState(locked = false)
+        check(gate.wasUnlocked) { "Expected initial unlocked state" }
+
+        // 1. Unlocked -> screen off: may launch AOD
+        check(gate.onScreenOff(aodShowing = false) == AodPowerGate.ScreenOffDecision.LAUNCH_CANDIDATE)
+
+        // 2. AOD showing -> power press: dismisses AOD & suppresses relaunch
+        check(gate.onScreenOff(aodShowing = true) == AodPowerGate.ScreenOffDecision.DISMISS_AOD)
+        check(gate.powerDismissed) { "Expected powerDismissed after dismissing AOD" }
+
+        // 3. Wake to lockscreen while locked: must stay suppressed
+        check(!gate.onScreenOn(locked = true)) { "Expected lockscreen wake to stay suppressed" }
+
+        // 4. Screen off again from lockscreen: must stay suppressed (no loop)
+        check(gate.onScreenOff(aodShowing = false) == AodPowerGate.ScreenOffDecision.SUPPRESS_POWER_DISMISSED)
+
+        // 5. Unlock clears suppression; next lock may launch AOD again
+        gate.onUserPresent()
+        check(!gate.powerDismissed) { "Expected unlock to clear powerDismissed" }
+        check(gate.onScreenOff(aodShowing = false) == AodPowerGate.ScreenOffDecision.LAUNCH_CANDIDATE)
+    }
+
+    run("Parse.lrc parses synced lines, word tags, and duet alignment") {
+        val lrc = """
+            [00:01.00]<00:01.00>Hello <00:01.50>world
+            [00:03.00][2]Second singer line
+            [00:05.00]End
+        """.trimIndent()
+        val lines = Parse.lrc(lrc)
+        check(lines.size == 3) { "Expected 3 lines, got ${lines.size}" }
+        check(lines[0].text == "Hello world") { "Unexpected line 0 text: ${lines[0].text}" }
+        check(lines[0].words.size == 2) { "Expected 2 words in line 0" }
+        check(Parse.hasWordSync(lines)) { "Expected word sync to be detected" }
+        check(lines[1].align == 1) { "Expected duet singer 2 to align right (+1), got ${lines[1].align}" }
+    }
+
+    run("Parse.ttml parses duet agents, backing vocals, and word timing") {
+        val ttml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+              <head>
+                <metadata>
+                  <ttm:agent xml:id="v1" type="person"/>
+                  <ttm:agent xml:id="v2" type="person"/>
+                  <ttm:agent xml:id="v1000" type="group"/>
+                </metadata>
+              </head>
+              <body>
+                <div>
+                  <p begin="00:01.000" end="00:03.000" ttm:agent="v1">
+                    <span begin="00:01.000" end="00:02.000">Lead </span>
+                    <span begin="00:02.000" end="00:03.000">line</span>
+                    <span ttm:role="x-bg" begin="00:02.200" end="00:03.400">(yeah)</span>
+                  </p>
+                  <p begin="00:03.500" end="00:05.000" ttm:agent="v2">Reply</p>
+                  <p begin="00:05.500" end="00:07.000" ttm:agent="v1000">Together</p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+        val lines = Parse.ttml(ttml)
+        check(lines.size == 3) { "Expected 3 lines, got ${lines.size}" }
+        check(lines[0].align == -1) { "Expected v1 left (-1)" }
+        check(lines[0].backingText == "(yeah)") { "Expected backing '(yeah)', got '${lines[0].backingText}'" }
+        check(lines[1].align == 1) { "Expected v2 right (+1)" }
+        check(lines[2].align == 0) { "Expected group centered (0)" }
+    }
+
+    run("ActiveLines handles overlapping lines and backing fade tail") {
+        val l1 = Line(1000L, 3000L, listOf(Word("One", 1000L, 3000L)),
+            backing = listOf(Word("(bg)", 2500L, 3200L)))
+        val l2 = Line(2800L, 5000L, listOf(Word("Two", 2800L, 5000L)))
+        val lines = listOf(l1, l2)
+        val prefix = ActiveLines.prefixMaxEnd(lines)
+
+        check(ActiveLines.effectiveEnd(l1) == 3200L + ActiveLines.BACKING_FADE_TAIL_MS)
+        val range = ActiveLines.displayRange(lines, 2900L, prefix)
+        check(range == 0..1) { "Expected overlapping range 0..1, got $range" }
+    }
+
+    run("RingkasTransition never drops below MIN_ALPHA and never returns empty") {
+        val l1 = Line(1000L, 2000L, listOf(Word("First", 1000L, 2000L)))
+        val l2 = Line(2100L, 4000L, listOf(Word("Second", 2100L, 4000L)))
+        val lines = listOf(l1, l2)
+        val prefix = ActiveLines.prefixMaxEnd(lines)
+
+        for (pos in 0L..6000L step 50L) {
+            val idx = RingkasTransition.displayIndices(lines, pos, prefix) { true }
+            check(idx.isNotEmpty()) { "displayIndices empty at $pos ms" }
+            val anyActive = idx.any { ActiveLines.isActive(lines[it], pos) }
+            for (i in idx) {
+                val a = RingkasTransition.alphaFactor(lines[i], pos, anyActive)
+                check(a >= RingkasTransition.MIN_ALPHA) { "Alpha $a below floor at $pos ms" }
+            }
+        }
+        check(RingkasTransition.indicatorAlpha(0f) >= RingkasTransition.MIN_ALPHA)
+    }
+
+    run("EffectRender keeps all built-in effects within safe bounds") {
+        val fontSize = 60f
+        val density = 3f
+        for (effect in Config.EFFECTS) {
+            for (active in listOf(false, true)) {
+                for (step in 0..10) {
+                    val p = step / 10f
+                    val t = EffectRender.forEffect(effect, p, 0, density, fontSize, active)
+                    check(t.alpha >= EffectRender.MIN_WORD_ALPHA) {
+                        "Effect $effect alpha ${t.alpha} < ${EffectRender.MIN_WORD_ALPHA}"
+                    }
+                    check(t.scaleX in 0.8f..1.4f && t.scaleY in 0.8f..1.4f) {
+                        "Effect $effect scale out of bounds: ${t.scaleX}, ${t.scaleY}"
+                    }
+                    check(kotlin.math.abs(t.dx) <= fontSize * 0.9f + 0.01f) {
+                        "Effect $effect dx out of bounds: ${t.dx}"
+                    }
+                    check(kotlin.math.abs(t.dy) <= fontSize * 0.9f + 0.01f) {
+                        "Effect $effect dy out of bounds: ${t.dy}"
+                    }
+                }
+            }
+        }
+        val (ox, oy) = EffectRender.clampOrigin(-50f, 9999f, 100f, fontSize, 1000f, 500f)
+        check(ox >= 0f && oy <= 500f) { "clampOrigin out of viewport: $ox, $oy" }
+        val scale = EffectRender.stackScale(1000f, 500f)
+        check(scale in 0.3f..1f) { "Unexpected stackScale: $scale" }
+    }
+
+    run("BackingLayout aligns backing vocals to main right edge and clamps") {
+        val viewW = 1000f
+        val margin = 40f
+        val soloEdge = BackingLayout.mainRightEdge(0, floatArrayOf(400f), viewW, margin)
+        check(soloEdge == 700f) { "Expected solo right edge 700, got $soloEdge" }
+        val leftEdge = BackingLayout.mainRightEdge(-1, floatArrayOf(300f), viewW, margin)
+        check(leftEdge == 340f) { "Expected left-duet right edge 340, got $leftEdge" }
+        val rightEdge = BackingLayout.mainRightEdge(1, floatArrayOf(300f), viewW, margin)
+        check(rightEdge == 960f) { "Expected right-duet right edge 960, got $rightEdge" }
+
+        val rx = BackingLayout.rowX(soloEdge, 150f, viewW, margin)
+        check(rx == 550f) { "Expected backing rowX 550, got $rx" }
+        val clamped = BackingLayout.rowX(100f, 200f, viewW, margin)
+        check(clamped == margin) { "Expected backing rowX clamped to margin $margin, got $clamped" }
+    }
+
+    println("All $passed core tests passed.")
+}

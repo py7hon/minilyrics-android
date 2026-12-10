@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aod_label">Minilyrics — AOD mode</string>
+    <string name="dream_label">Minilyrics — AOD lyrics</string>
+    <string name="listener_label">Minilyrics — song detection</string>
+</resources>

@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Lightweight manual build without Gradle/AndroidX: aapt2 + kotlinc + R8 + apksigner
+# Produces both:
+#   ../minilyrics-floating.apk  debug build (debuggable=true)
+#   ../minilyrics-release.apk   release build (debuggable=false, R8 full
+#                               optimization/obfuscation, shrunk resources)
+# Both are signed with the existing local key so the release APK installs
+# over the debug one. For Play/publishing, re-sign the release build with
+# your own release keystore; no release keystore is generated or committed.
+cd "$(dirname "$0")"
+ANDROID_HOME="${ANDROID_HOME:-$HOME/toolchain/android-sdk}"
+KOTLINC_HOME="${KOTLINC_HOME:-$HOME/toolchain/kotlinc}"
+BT="$ANDROID_HOME/build-tools/34.0.0"
+AJAR="$ANDROID_HOME/platforms/android-34/android.jar"
+OUT=build/manual; rm -rf "$OUT"; mkdir -p "$OUT/res"
+"$BT/aapt2" compile --dir app/src/main/res -o "$OUT/res.zip"
+"$KOTLINC_HOME/bin/kotlinc" app/src/main/java/com/iqbalrifai/minilyrics/*.kt \
+  -classpath "$AJAR" -include-runtime -jvm-target 17 -d "$OUT/classes.jar"
+R8_JAR="$(find "$ANDROID_HOME/cmdline-tools" -name r8.jar | head -1)"
+if [ ! -f debug.keystore ]; then
+  keytool -genkeypair -keystore debug.keystore -storepass android -keypass android \
+    -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+    -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
+fi
+
+# build_variant <debug|release> <output-apk>
+build_variant() {
+  local variant="$1" output="$2"
+  local dir="$OUT/$variant"
+  mkdir -p "$dir/dex"
+  local debuggable=true
+  local r8_mode=--release
+  local aapt_extra=()
+  if [ "$variant" = release ]; then
+    debuggable=false
+    r8_mode=--release
+    # Resource shrinking: compact/sparse resource table, no source info.
+    aapt_extra=(--enable-sparse-encoding --enable-compact-entries
+      --exclude-sources)
+  fi
+  sed -e 's/<manifest /<manifest package="com.iqbalrifai.minilyrics" /' \
+      -e "s/<application /<application android:debuggable=\"$debuggable\" /" \
+      app/src/main/AndroidManifest.xml > "$dir/AndroidManifest.xml"
+  "$BT/aapt2" link -o "$dir/base.apk" -I "$AJAR" \
+    --manifest "$dir/AndroidManifest.xml" \
+    -A app/src/main/assets --min-sdk-version 26 --target-sdk-version 34 \
+    --version-code 24 --version-name 1.23 "${aapt_extra[@]}" "$OUT/res.zip"
+  if [ "$variant" = release ]; then
+    # Full R8 optimization/obfuscation: only manifest entry points keep
+    # their names and framework-facing methods; everything else may be
+    # shrunk, optimized, and renamed. No reflection is used in the app.
+    cat > "$dir/proguard.pro" << 'PRO'
+-keep class com.iqbalrifai.minilyrics.MainActivity { public <init>(); public *; protected *; }
+-keep class com.iqbalrifai.minilyrics.FontBrowserActivity { public <init>(); public *; protected *; }
+-keep class com.iqbalrifai.minilyrics.AodActivity { public <init>(); public *; protected *; }
+-keep class com.iqbalrifai.minilyrics.OverlayService { public <init>(); public *; protected *; }
+-keep class com.iqbalrifai.minilyrics.MediaListener { public <init>(); public *; protected *; }
+-keep class com.iqbalrifai.minilyrics.LyricsDreamService { public <init>(); public *; protected *; }
+-allowaccessmodification
+-overloadaggressively
+-repackageclasses ''
+-dontwarn kotlin.**
+-dontwarn org.jetbrains.annotations.**
+-ignorewarnings
+PRO
+  else
+    cat > "$dir/proguard.pro" << 'PRO'
+-keep class com.iqbalrifai.minilyrics.MainActivity { *; }
+-keep class com.iqbalrifai.minilyrics.MainActivity$* { *; }
+-keep class com.iqbalrifai.minilyrics.OverlayService { *; }
+-keep class com.iqbalrifai.minilyrics.OverlayService$* { *; }
+-keep class com.iqbalrifai.minilyrics.MediaListener { *; }
+-keep class com.iqbalrifai.minilyrics.LyricsDreamService { *; }
+-keep class com.iqbalrifai.minilyrics.AodActivity { *; }
+-keep class com.iqbalrifai.minilyrics.AodActivity$* { *; }
+-keep class com.iqbalrifai.minilyrics.FontBrowserActivity { *; }
+-keep class com.iqbalrifai.minilyrics.FontBrowserActivity$* { *; }
+-dontwarn kotlin.**
+-dontwarn org.jetbrains.annotations.**
+-ignorewarnings
+PRO
+  fi
+  java -cp "$R8_JAR" com.android.tools.r8.R8 "$r8_mode" --min-api 26 \
+    --lib "$AJAR" --lib "$KOTLINC_HOME/lib/annotations-13.0.jar" \
+    --pg-conf "$dir/proguard.pro" --output "$dir/dex" "$OUT/classes.jar"
+  cp "$dir/base.apk" "$dir/unsigned.apk"
+  (cd "$dir/dex" && zip -q ../unsigned.apk classes.dex)
+  "$BT/zipalign" -f 4 "$dir/unsigned.apk" "$dir/aligned.apk"
+  "$BT/apksigner" sign --ks debug.keystore --ks-pass pass:android \
+    --key-pass pass:android --out "$output" "$dir/aligned.apk"
+  "$BT/apksigner" verify --verbose "$output"
+  ls -lh "$output"; sha256sum "$output"
+}
+
+build_variant debug ../minilyrics-floating.apk
+build_variant release ../minilyrics-release.apk
