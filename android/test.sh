@@ -10,10 +10,8 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 
 "$KOTLINC_HOME/bin/kotlinc" \
-  app/src/main/java/com/iqbalrifai/minilyrics/AodPowerGate.kt \
-  app/src/main/java/com/iqbalrifai/minilyrics/Lyrics.kt \
-  app/src/main/java/com/iqbalrifai/minilyrics/LyricsParser.kt \
-  app/src/test/java/com/iqbalrifai/minilyrics/CoreLogicTest.kt \
+  app/src/main/java/com/iqbalrifai/minilyrics/*.kt \
+  app/src/test/java/com/iqbalrifai/minilyrics/*.kt \
   -classpath "$AJAR" -include-runtime -jvm-target 17 -d "$OUT/tests.jar"
 
 java -cp "$OUT/tests.jar:$AJAR" com.iqbalrifai.minilyrics.CoreLogicTestKt
