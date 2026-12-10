@@ -38,8 +38,8 @@ fun main() {
 
     run("Parse.lrc parses synced lines, word tags, and duet alignment") {
         val lrc = """
-            [00:01.00][1]<00:01.00>Hello <00:01.50>world
-            [00:03.00][2]Second singer line
+            [00:01.00][2]<00:01.00>Hello <00:01.50>world
+            [00:03.00][5]Second singer line
             [00:05.00]End
         """.trimIndent()
         val lines = Parse.lrc(lrc)
