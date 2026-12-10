@@ -50,7 +50,22 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          name: Minilyrics Android ${{ github.ref_name }}
           generate_release_notes: true
+          body: |
+            ## What's in Minilyrics Android v1.23
+
+            - **Floating Synced-Lyrics Overlay:** Lyrics-only overlay (`SYSTEM_ALERT_WINDOW`) with `Choreographer` vsync rendering, IME avoidance, and foreground notification controls.
+            - **Effects & Custom Editor:** 30+ built-in effects plus a custom KaraFX/ASS effect editor (GUI timeline and ASS code mode).
+            - **Duet & Backing Vocals:** Left/right duet alignment, distinct vocal colours, and top-right backing vocals.
+            - **Lock Screen & AOD:** Full-screen AOD mode (`AodActivity`) with verified direct launch (full-screen-intent notification used only as fallback), `DreamService` screensaver, and ongoing lock-screen notification.
+            - **Transliteration & Translation:** Romaji/romaja/pinyin sub-lines and automatic lyric translation.
+            - **Themes & Fonts:** 16 preset themes, Custom theme pickers, local `.ttf`/`.otf` import, and live Google Fonts browser.
+            - **9 Lyrics Providers:** Apple, LyricsPlus, LrcRed, bLyrics, Unison, AMLL, LRCLIB, NetEase, and RMM with configurable order and per-track selection.
+
+            ### APKs
+            - `minilyrics-release.apk` — R8-minified release build (recommended).
+            - `minilyrics-floating.apk` — Debuggable build.
           files: |
             minilyrics-floating.apk
             minilyrics-release.apk
