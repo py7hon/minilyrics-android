@@ -1,0 +1,13 @@
+Minilyrics is a floating synced-lyrics overlay for Android. It shows the lyrics of the song currently playing, in sync with the music, in a floating window over any app.
+
+Features:
+- Floating lyrics overlay with vsync rendering, solo and duet alignment, backing vocals
+- 30+ built-in lyric effects plus a custom effect editor (timeline and ASS code mode)
+- Transliteration (romaji, romaja, pinyin) and automatic lyric translation
+- 16 preset themes, custom colours, local font import and a Google Fonts browser
+- Lock screen and always-on display lyrics, screensaver mode, and lock-screen notification
+- 9 lyrics providers (Apple, LyricsPlus, LrcRed, bLyrics, Unison, AMLL, LRCLIB, NetEase, RMM) with configurable order and per-track selection
+
+The app needs "Display over other apps" permission for the overlay and notification access to read the currently playing track. Track metadata (title, artist, album, duration) is sent to the configured lyrics providers to find lyrics. No account, no ads, no analytics, no embedded API keys; lyrics and fonts are cached on-device.
+
+Built with pure Kotlin and Android Views/Canvas — no Gradle, AndroidX, Compose, or WebView. MIT licensed.

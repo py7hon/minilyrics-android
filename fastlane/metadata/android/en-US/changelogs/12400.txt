@@ -1,0 +1,3 @@
+- Fixed garbled text icons (back, play, check marks and language labels now display correctly)
+- Added in-app updates from GitHub Releases (opt-in automatic check, at most once a day)
+- Automatic AOD now only appears while music is actually playing, and closes itself when the player is gone (pausing keeps it open)

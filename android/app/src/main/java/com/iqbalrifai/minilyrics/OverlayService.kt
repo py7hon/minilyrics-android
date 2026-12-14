@@ -53,6 +53,10 @@ class OverlayService : Service() {
         @Volatile var sharedAnchorElapsed = 0L
         @Volatile var sharedAnchorSpeed = 0f
         @Volatile var sharedPlaying = false
+        /** Manual (in-app) lyrics mode is "playing" without any real
+         *  MediaSession; AOD gates treat it as active playback and
+         *  never as a missing player. */
+        @Volatile var manualPlaying = false
         /** Same lyric offset the overlay uses; AOD/Dream read it per frame
          *  so both surfaces compute the identical active line. */
         @Volatile var sharedOffsetMs = 0L
@@ -192,7 +196,7 @@ class OverlayService : Service() {
                     Toast.LENGTH_SHORT).show()
             }
             ACTION_MANUAL -> {
-                manualMode = true
+                manualMode = true; manualPlaying = true
                 manualTitle = intent.getStringExtra("title") ?: ""
                 manualArtist = intent.getStringExtra("artist") ?: ""
                 manualStartElapsed = SystemClock.elapsedRealtime()
@@ -214,7 +218,8 @@ class OverlayService : Service() {
             }
             ACTION_VISIBILITY_CHANGED -> applyOverlayVisibility()
             ACTION_START -> {
-                manualMode = false; anchorKey = ""; anchorElapsed = 0L
+                manualMode = false; manualPlaying = false
+                anchorKey = ""; anchorElapsed = 0L
                 handler.removeCallbacks(sessionCheck); handler.post(sessionCheck)
             }
         }
@@ -227,6 +232,9 @@ class OverlayService : Service() {
         try { unregisterReceiver(screenReceiver) } catch (e: Exception) {}
         AmbientVisibility.listener = null
         running = false; locked = false; anchorPlaying = false
+        // Never leave a stale "playing" behind for the AOD gates.
+        sharedPlaying = false; sharedAnchorSpeed = 0f
+        manualMode = false; manualPlaying = false
         LyricsState.clear(L.overlayStopped)
         stopFrameLoop()
         imeAnimator?.cancel(); imeAnimator = null
@@ -239,7 +247,7 @@ class OverlayService : Service() {
      * Foreground notification doubles as the lockscreen/AOD lyric display:
      * public visibility, current line as title, next line as text, and
      * prev/current/next in the expanded BigText view. Updated only when the
-     * lyric line (or lock/effect state) changes â€” never per frame.
+     * lyric line (or lock/effect state) changes — never per frame.
      * True AOD drawing is system-controlled; Android does not let
      * third-party overlays draw there, so this notification plus the
      * DreamService screensaver are the closest legitimate equivalents.
@@ -271,7 +279,7 @@ class OverlayService : Service() {
             LyricsState.translitLine, LyricsState.translationLine, LyricsState.nextLine).filter { it.isNotBlank() }.joinToString("\n")
             .ifBlank { LyricsState.status }
         val sub = listOf(LyricsState.songTitle, LyricsState.songArtist)
-            .filter { it.isNotBlank() }.joinToString(" â€” ")
+            .filter { it.isNotBlank() }.joinToString(" — ")
         val coverBmp = try {
             val path = LyricsState.coverPath
             if (path.isNotBlank() && path == coverBitmapCacheKey) coverBitmapCache
@@ -292,9 +300,9 @@ class OverlayService : Service() {
             .setCategory(Notification.CATEGORY_SERVICE)
             .setShowWhen(true)
             .setOnlyAlertOnce(true)
-            .addAction(Notification.Action.Builder(null, "Offset âˆ’", pi(ACTION_OFFSET_MINUS, 11)).build())
+            .addAction(Notification.Action.Builder(null, "Offset −", pi(ACTION_OFFSET_MINUS, 11)).build())
             .addAction(Notification.Action.Builder(null, "Offset +", pi(ACTION_OFFSET_PLUS, 12)).build())
-            .addAction(Notification.Action.Builder(null, "Aâˆ’", pi(ACTION_FONT_MINUS, 13)).build())
+            .addAction(Notification.Action.Builder(null, "A−", pi(ACTION_FONT_MINUS, 13)).build())
             .addAction(Notification.Action.Builder(null, "A+", pi(ACTION_FONT_PLUS, 14)).build())
             .addAction(Notification.Action.Builder(null, L.notifEffectAction, pi(ACTION_EFFECT, 15)).build())
             .addAction(Notification.Action.Builder(null,

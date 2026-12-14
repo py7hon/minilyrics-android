@@ -43,6 +43,8 @@ class MainActivity : Activity() {
     private var diagTv: TextView? = null
     private var previewTv: TextView? = null
     private var fontCurrentTv: TextView? = null
+    private var updateStatusTv: TextView? = null
+    private var updateCheckRunning = false
     private var logCategory = "All"
     private var copyLogBtn: Button? = null
     private val logChipBtns = mutableMapOf<String, Button>()
@@ -105,7 +107,88 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
         }
         showPage(Page.HOME)
+        maybeAutoCheckForUpdate()
     }
+
+    /** Silent daily check for a newer GitHub Release (About toggle). */
+    private fun maybeAutoCheckForUpdate() {
+        if (!prefs.autoUpdateCheck) return
+        val now = System.currentTimeMillis()
+        if (now - prefs.lastUpdateCheckMs < 24L * 60 * 60 * 1000) return
+        prefs.lastUpdateCheckMs = now
+        checkForUpdate(silent = true)
+    }
+
+    /** Check GitHub Releases; [silent] only shows something when an update exists. */
+    private fun checkForUpdate(silent: Boolean) {
+        if (updateCheckRunning) return
+        updateCheckRunning = true
+        if (!silent) updateStatusTv?.text = L.checkingUpdate
+        Thread {
+            val result = Updater.checkForUpdate(this)
+            runOnUiThread {
+                updateCheckRunning = false
+                when (result) {
+                    is Updater.CheckResult.Available -> showUpdateDialog(result.release)
+                    Updater.CheckResult.UpToDate -> if (!silent) {
+                        updateStatusTv?.text = L.upToDate
+                        Toast.makeText(this, L.upToDate, Toast.LENGTH_SHORT).show()
+                    }
+                    Updater.CheckResult.Failed -> if (!silent) {
+                        updateStatusTv?.text = L.updateCheckFailed
+                        Toast.makeText(this, L.updateCheckFailed, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun showUpdateDialog(release: Updater.Release) {
+        AlertDialog.Builder(this)
+            .setTitle(L.updateTitle)
+            .setMessage(L.updateAvailable(release.version, formatMb(release.apkSizeBytes)))
+            .setPositiveButton(L.updateDownloadInstall) { _, _ -> downloadAndInstall(release) }
+            .setNegativeButton(L.updateLater, null)
+            .show()
+    }
+
+    private fun downloadAndInstall(release: Updater.Release) {
+        updateStatusTv?.text = L.downloadingUpdate
+        Thread {
+            val apk = Updater.downloadApk(this, release.apkUrl) { done, total ->
+                runOnUiThread {
+                    updateStatusTv?.text = if (total > 0)
+                        "${L.downloadingUpdate} ${(done * 100 / total)}%"
+                    else L.downloadingUpdate
+                }
+            }
+            runOnUiThread {
+                if (apk == null) {
+                    updateStatusTv?.text = L.updateDownloadFailed
+                    Toast.makeText(this, L.updateDownloadFailed, Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                when (Updater.installApk(this, apk)) {
+                    Updater.InstallStart.OK -> {
+                        updateStatusTv?.text = L.updateInstalling
+                        Toast.makeText(this, L.updateInstalling, Toast.LENGTH_LONG).show()
+                    }
+                    Updater.InstallStart.NEEDS_PERMISSION -> {
+                        updateStatusTv?.text = L.updateNeedInstallPerm
+                        Toast.makeText(this, L.updateNeedInstallPerm, Toast.LENGTH_LONG).show()
+                        Updater.openInstallSettings(this)
+                    }
+                    Updater.InstallStart.FAILED -> {
+                        updateStatusTv?.text = L.updateDownloadFailed
+                        Toast.makeText(this, L.updateDownloadFailed, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun formatMb(bytes: Long): String =
+        String.format(java.util.Locale.US, "%.1f MB", bytes / 1048576.0)
 
     override fun onConfigurationChanged(
         newConfig: android.content.res.Configuration) {
@@ -135,7 +218,7 @@ class MainActivity : Activity() {
         editorHandler = null; editorTick = null
         if (p != Page.CUSTOM_EFFECT) pendingTemplateEt = null
         page = p
-        statusTv = null; diagTv = null; previewTv = null
+        statusTv = null; diagTv = null; previewTv = null; updateStatusTv = null
         fontCurrentTv = null
         effectPreviews.clear(); effectRows.clear()
         val col = LinearLayout(this).apply {
@@ -191,7 +274,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         row.addView(TextView(this).apply {
-            text = "â€¹"; textSize = 30f; setTextColor(Ui.ACCENT_TEXT)
+            text = "‹"; textSize = 30f; setTextColor(Ui.ACCENT_TEXT)
             setPadding(0, 0, dp(14), 0)
             isClickable = true; isFocusable = true
             setOnClickListener { onBackPressed() }
@@ -259,7 +342,7 @@ class MainActivity : Activity() {
         nav(L.font, prefs.fontFamily, Page.FONT)
         nav(if (Responsive.isCar(this)) L.carFullscreen else L.aod, if (prefs.aodLyricsMode == "full") L.aodFull else L.aodCompact, Page.AOD)
         nav(L.options, null, Page.ADVANCED)
-        nav(L.about, "1.23", Page.ABOUT, divider = false)
+        nav(L.about, Updater.currentVersionName(this), Page.ABOUT, divider = false)
         if (Responsive.isWide(this)) {
             // Two-pane home on tablet/TV: title/status left, nav right.
             val left = LinearLayout(this).apply {
@@ -357,7 +440,7 @@ class MainActivity : Activity() {
         }
         for ((effect, effectName, effectTemplate) in effectItems) {
             val check = TextView(this).apply {
-                text = "âœ“"; textSize = 18f; setTextColor(Ui.ACCENT_TEXT)
+                text = "✓"; textSize = 18f; setTextColor(Ui.ACCENT_TEXT)
                 visibility = if (effect == prefs.effect) View.VISIBLE else View.GONE
             }
             val header = LinearLayout(this).apply {
@@ -413,9 +496,9 @@ class MainActivity : Activity() {
                 OverlayService.nowTitle.isBlank() -> L.noSongPlaying
                 OverlayService.providerName.isNotBlank() ->
                     L.providerStatus(
-                        "${OverlayService.nowTitle} â€” ${OverlayService.nowArtist}",
+                        "${OverlayService.nowTitle} — ${OverlayService.nowArtist}",
                         OverlayService.providerName)
-                else -> "${OverlayService.nowTitle} â€” ${L.searchingLyrics}"
+                else -> "${OverlayService.nowTitle} — ${L.searchingLyrics}"
             }
         }
         refreshProviderStatus()
@@ -446,18 +529,18 @@ class MainActivity : Activity() {
                         tv.setTextColor(Ui.SECONDARY)
                     }
                     ProviderStats.Status.SUCCESS -> {
-                        tv.text = "â— ${stat.durationMs ?: 0} ms"
+                        tv.text = "● ${stat.durationMs ?: 0} ms"
                         tv.setTextColor(0xFF30D158.toInt())
                     }
                     ProviderStats.Status.NOT_FOUND -> {
-                        tv.text = "â— ${L.providerNotFound} Â· " +
+                        tv.text = "● ${L.providerNotFound} · " +
                             "${stat.durationMs ?: 0} ms"
                         tv.setTextColor(Ui.SECONDARY)
                     }
                     ProviderStats.Status.ERROR -> {
                         val shortError = stat.error
                             .substringBefore("\n").take(80)
-                        tv.text = "â— ${L.providerError}: $shortError Â· " +
+                        tv.text = "● ${L.providerError}: $shortError · " +
                             "${stat.durationMs ?: 0} ms"
                         tv.setTextColor(0xFFFF453A.toInt())
                     }
@@ -466,7 +549,7 @@ class MainActivity : Activity() {
             refreshProviderStatus()
         }
         fun providerRow(name: String, code: String) {
-            val check = if (code == chosen) "âœ“ " else ""
+            val check = if (code == chosen) "✓ " else ""
             val statusTv = TextView(this).apply {
                 textSize = 13f; setTextColor(Ui.SECONDARY)
                 maxLines = 2
@@ -499,7 +582,7 @@ class MainActivity : Activity() {
                 })
                 addView(spinner)
                 addView(TextView(this@MainActivity).apply {
-                    text = "  â€º"; textSize = 18f
+                    text = "  ›"; textSize = 18f
                     setTextColor(Ui.SECONDARY)
                 })
                 setOnClickListener {
@@ -515,7 +598,7 @@ class MainActivity : Activity() {
                                     .putExtra("provider", code))
                         } catch (e: Exception) { /* overlay permission */ }
                         providerStatusTv.text =
-                            "${OverlayService.nowTitle} â€” ${L.searchingLyrics}"
+                            "${OverlayService.nowTitle} — ${L.searchingLyrics}"
                         refreshProviderRows()
                     }
                 }
@@ -549,7 +632,7 @@ class MainActivity : Activity() {
         card.addView(offsetTv)
         val offsetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         offsetRow.addView(Button(this).apply {
-            text = "âˆ’100 ms"; isAllCaps = false; setTextColor(Ui.TEXT)
+            text = "−100 ms"; isAllCaps = false; setTextColor(Ui.TEXT)
             background = Ui.rounded(this@MainActivity, Ui.CARD2, 12)
             layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
                 .apply { rightMargin = dp(8) }
@@ -587,8 +670,8 @@ class MainActivity : Activity() {
         })
         card.addView(label(L.translationLang))
         val langCodes = listOf("system", "id", "en", "ja", "ko", "zh", "es", "fr", "de", "ar")
-        val langLabels = listOf(L.systemLang, "Indonesia", "English", "æ—¥æœ¬èªž", "í•œêµ­ì–´",
-            "ä¸­æ–‡", "EspaÃ±ol", "FranÃ§ais", "Deutsch", "Ø§Ù„Ø¹Ø±Ø¨ÙŠØ©")
+        val langLabels = listOf(L.systemLang, "Indonesia", "English", "日本語", "한국어",
+            "中文", "Español", "Français", "Deutsch", "العربية")
         card.addView(spinner(langLabels,
             langCodes.indexOf(prefs.translateLang)) { prefs.translateLang = langCodes[it] })
         col.addView(card)
@@ -597,7 +680,7 @@ class MainActivity : Activity() {
     private fun buildAppearance(col: LinearLayout) {
         val card = Ui.card(this)
         previewTv = TextView(this).apply {
-            text = "ç¶šãã¯ã—ãªã„ã“ã¨ã‚’çŸ¥ã£ãŸ\ntsudzuki wa shinai koto o shitta"
+            text = "続きはしないことを知った\ntsudzuki wa shinai koto o shitta"
             textSize = 19f; gravity = Gravity.CENTER
             setPadding(dp(16), dp(18), dp(16), dp(18))
             background = Ui.rounded(this@MainActivity, Ui.CARD2, 16)
@@ -1036,14 +1119,15 @@ class MainActivity : Activity() {
                 "sans-serif", android.graphics.Typeface.BOLD)
         })
         card.addView(TextView(this).apply {
-            text = "${L.version} 1.23 (${L.buildLabel} 24)"
+            val (vName, vCode) = Updater.currentVersion(this@MainActivity)
+            text = "${L.version} $vName (${L.buildLabel} $vCode)"
             textSize = 14f; setTextColor(Ui.SECONDARY); gravity = Gravity.CENTER
             setPadding(0, dp(4), 0, dp(8))
         })
         card.addView(Ui.note(this, L.aboutDesc))
         card.addView(Ui.divider(this))
         card.addView(TextView(this).apply {
-            text = "Â© py7hon (Muhammad Iqbal Rifai)"
+            text = "© py7hon (Muhammad Iqbal Rifai)"
             textSize = 15f; setTextColor(Ui.TEXT)
             setPadding(0, dp(10), 0, dp(10))
             isClickable = true
@@ -1062,6 +1146,22 @@ class MainActivity : Activity() {
         })
         col.addView(card)
 
+        col.addView(Ui.sectionTitle(this, L.updateTitle))
+        val updateCard = Ui.card(this)
+        updateStatusTv = TextView(this).apply {
+            text = L.updateReady
+            textSize = 15f; setTextColor(Ui.SECONDARY)
+            setPadding(0, dp(4), 0, dp(8))
+        }
+        updateCard.addView(updateStatusTv)
+        updateCard.addView(Ui.primaryButton(this, L.checkUpdate) {
+            checkForUpdate(silent = false)
+        })
+        updateCard.addView(switchRow(L.autoUpdateCheck, prefs.autoUpdateCheck) {
+            prefs.autoUpdateCheck = it
+        })
+        col.addView(updateCard)
+
         col.addView(Ui.sectionTitle(this, L.privacy))
         val privacyCard = Ui.card(this)
         privacyCard.addView(Ui.note(this, L.privacyNote))
@@ -1077,7 +1177,7 @@ class MainActivity : Activity() {
             creditCard.addView(Ui.note(this, detail))
             creditCard.addView(Ui.divider(this))
         }
-        credit("MiniLyrics V2 â€” py7hon",
+        credit("MiniLyrics V2 — py7hon",
             L.creditMiniLyrics,
             "https://github.com/py7hon/minilyricsv2")
         credit("MorpheApp/morphe-patches",
@@ -1087,7 +1187,7 @@ class MainActivity : Activity() {
         credit("Apple / Paxsenix, LyricsPlus, LrcRed, bLyrics, Unison, AMLL, NetEase, RMM",
             L.creditProviders,
             "https://github.com/MorpheApp/morphe-patches/tree/main/patches/src/main/kotlin/app/morphe/patches/music/layout/lyrics")
-        credit("Minilyrics â€” MIT License",
+        credit("Minilyrics — MIT License",
             L.creditLicense,
             "https://opensource.org/license/mit")
         credit("Google Fonts",
@@ -1193,9 +1293,9 @@ class MainActivity : Activity() {
             state = guiState
             labelFor = { track ->
                 val icon = when (track) {
-                    "opacity" -> "â—"; "scale" -> "â¤¢"; "rotation" -> "â†»"
-                    "posX" -> "â†”"; "posY" -> "â†•"; "color" -> "â—"
-                    "outline" -> "â–¢"; else -> "â—Œ"
+                    "opacity" -> "◐"; "scale" -> "⤢"; "rotation" -> "↻"
+                    "posX" -> "↔"; "posY" -> "↕"; "color" -> "●"
+                    "outline" -> "▢"; else -> "◌"
                 }
                 "$icon  ${trackLabel(track)}"
             }
@@ -1530,11 +1630,11 @@ class MainActivity : Activity() {
                 .apply { leftMargin = dp(6) }
             setOnClickListener { onClick() }
         }
-        val playBtn = transportButton("âšâš", L.pause) {}
+        val playBtn = transportButton("❚❚", L.pause) {}
         playBtn.layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
         playBtn.setOnClickListener {
             playing = !playing
-            playBtn.text = if (playing) "âšâš" else "â–¶"
+            playBtn.text = if (playing) "❚❚" else "▶"
             playBtn.contentDescription = if (playing) L.pause else L.play
         }
         val playRow = LinearLayout(this).apply {
@@ -1552,7 +1652,7 @@ class MainActivity : Activity() {
                 minimumHeight = dp(48)
                 setOnCheckedChangeListener { _, v -> loopPlayback = v }
             })
-            addView(transportButton("âˆ’", L.zoomOut) {
+            addView(transportButton("−", L.zoomOut) {
                 timeline.visibleMs = (timeline.visibleMs * 2)
                     .coerceAtMost(KeyframeEffectState.DURATION_MS)
                 timeline.invalidate()
@@ -1712,7 +1812,7 @@ class MainActivity : Activity() {
                         if (loopPlayback) next = 0
                         else {
                             next = KeyframeEffectState.DURATION_MS
-                            playing = false; playBtn.text = "â–¶"
+                            playing = false; playBtn.text = "▶"
                             playBtn.contentDescription = L.play
                         }
                     }
@@ -1751,7 +1851,7 @@ class MainActivity : Activity() {
             setBackgroundColor(Ui.BG)
         }
         header.addView(TextView(this).apply {
-            text = "â€¹"; textSize = 32f; setTextColor(Ui.ACCENT_TEXT)
+            text = "‹"; textSize = 32f; setTextColor(Ui.ACCENT_TEXT)
             gravity = Gravity.CENTER
             isClickable = true; isFocusable = true
             contentDescription = L.back
@@ -2005,7 +2105,7 @@ class MainActivity : Activity() {
             "${L.overlayPerm}: ${if (overlay) L.granted else L.notGranted}\n" +
             "${L.notifAccess}: ${if (notif) L.granted else L.notGranted}" +
             if (OverlayService.nowTitle.isNotBlank())
-                "\n${OverlayService.nowTitle} â€” ${OverlayService.nowArtist}" +
+                "\n${OverlayService.nowTitle} — ${OverlayService.nowArtist}" +
                 if (OverlayService.providerName.isNotBlank())
                     " (${OverlayService.providerName})" else ""
             else ""
@@ -2028,11 +2128,11 @@ class MainActivity : Activity() {
                     .format(java.util.Date(LyricsState.updatedAt)) else "-"
             val fsi = if (Build.VERSION.SDK_INT >= 34) nm.canUseFullScreenIntent() else true
             diagTv?.text =
-                "${L.overlayPerm}: ${if (overlay) "âœ“" else "âœ—"}\n" +
-                "${L.notifAccess}: ${if (notif) "âœ“" else "âœ—"}\n" +
+                "${L.overlayPerm}: ${if (overlay) "✓" else "✗"}\n" +
+                "${L.notifAccess}: ${if (notif) "✓" else "✗"}\n" +
                 "Channel: ${ch?.importance ?: "-"}\n" +
-                "Screensaver: ${if (saver.contains(packageName)) "âœ“" else "âœ—"}\n" +
-                "Full-screen intent: ${if (fsi) "âœ“" else "âœ—"}\n" +
+                "Screensaver: ${if (saver.contains(packageName)) "✓" else "✗"}\n" +
+                "Full-screen intent: ${if (fsi) "✓" else "✗"}\n" +
                 "AOD auto: ${if (prefs.aodAuto) "on" else "off"}\n" +
                 "State: $last\n" +
                 PerfStats.summary() + "\n\n" +

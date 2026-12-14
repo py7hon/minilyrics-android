@@ -241,6 +241,32 @@ object L {
         "Song title, artist, album, and duration are sent to lyric providers " +
         "to find lyrics. No account. Lyrics and fonts are cached on device.")
     val buildLabel get() = "Build"
+    val updateTitle get() = s("Pembaruan", "Update")
+    val checkUpdate get() = s("Periksa pembaruan", "Check for updates")
+    val checkingUpdate get() = s("Memeriksa pembaruan…", "Checking for updates…")
+    val upToDate get() = s("Kamu sudah memakai versi terbaru.",
+        "You're on the latest version.")
+    fun updateAvailable(version: String, size: String) = s(
+        "Versi baru $version tersedia ($size). Pembaruan ini langsung dari GitHub dan melewati pemeriksaan toko aplikasi (IzzyOnDroid/F-Droid). Unduh dan pasang?",
+        "New version $version is available ($size). This update comes straight from GitHub and skips the app-store checks (IzzyOnDroid/F-Droid). Download and install?")
+    val updateDownloadInstall get() = s("Unduh & pasang", "Download & install")
+    val updateLater get() = s("Nanti", "Later")
+    val downloadingUpdate get() = s("Mengunduh pembaruan…", "Downloading update…")
+    val updateDownloadFailed get() = s("Gagal mengunduh / memasang pembaruan.",
+        "Failed to download / install the update.")
+    val updateCheckFailed get() = s(
+        "Tidak bisa memeriksa pembaruan. Cek koneksi internet.",
+        "Couldn't check for updates. Check your internet connection.")
+    val updateNeedInstallPerm get() = s(
+        "Izinkan 'Instal aplikasi yang tidak dikenal' untuk Minilyrics, lalu coba lagi.",
+        "Allow 'Install unknown apps' for Minilyrics, then try again.")
+    val updateInstalling get() = s("Membuka pemasang sistem…",
+        "Opening the system installer…")
+    val autoUpdateCheck get() = s("Periksa pembaruan otomatis",
+        "Check for updates automatically")
+    val updateReady get() = s(
+        "Pembaruan diambil dari GitHub Releases (py7hon/minilyrics-android) dan melewati pemeriksaan toko aplikasi. Pemeriksaan otomatis mati secara default — nyalakan hanya kalau kamu mau.",
+        "Updates come from GitHub Releases (py7hon/minilyrics-android) and skip the app-store checks. Automatic checks are off by default — turn them on only if you want them.")
     val selected get() = s("Terpilih", "Selected")
     val settings get() = s("Pengaturan", "Settings")
 
@@ -398,6 +424,12 @@ object L {
         "-> cancelled: already dismissed this lock session")
     val logCancelNoTrack get() = s("-> batal: tidak ada lagu terdeteksi",
         "-> cancelled: no song detected")
+    val logCancelNotPlaying get() = s(
+        "-> batal: tidak ada media yang sedang diputar",
+        "-> cancelled: no media is playing")
+    val logAodPlayerGone get() = s(
+        "AOD tutup sendiri: player/session media sudah hilang",
+        "AOD closing itself: media player/session is gone")
     val logDebounce get() = s("-> debounce launch", "-> launch debounce")
     fun logDirectLaunch(overlayOk: Boolean) = s(
         "-> startActivity langsung dipanggil (overlay=$overlayOk)",

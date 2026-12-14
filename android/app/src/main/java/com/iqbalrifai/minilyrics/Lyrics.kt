@@ -65,7 +65,7 @@ object ActiveLines {
     /**
      * Range to display at [posMs]: earliest still-active line through the
      * latest started line. Lines inside the range may already be finished
-     * (a short entry between two overlapping ones) â€” check [isActive] per
+     * (a short entry between two overlapping ones) — check [isActive] per
      * line for prominence. In a gap with nothing singing, the range is the
      * most recent line alone, so it stays on screen until the next entry.
      * Before the first line, the first line is shown as upcoming.
@@ -121,7 +121,7 @@ object ActiveLines {
  * indicator. The previous curve broke this twice: entering from 45%
  * alpha with already-dimmed unsung words read as "lyrics gone" over
  * other apps, and an instrumental gap (>3 s between a line's last word
- * and the next line â€” common with word-synced lyrics) replaced the
+ * and the next line — common with word-synced lyrics) replaced the
  * lyric with dots/note whose edge fade started at alpha 0.
  */
 object RingkasTransition {
@@ -390,6 +390,14 @@ class Prefs(ctx: Context) {
     /** Diagnostic log on/off (Debug page toggle, default on). */
     var logEnabled: Boolean get() = p.getBoolean("log_enabled", true)
         set(v) = p.edit().putBoolean("log_enabled", v).apply()
+    /** Auto-check GitHub Releases for a newer build (About page toggle).
+     * Default OFF (opt-in): IzzyOnDroid requires self-updaters to be
+     * opt-in and to explain that they bypass the repo's checks. */
+    var autoUpdateCheck: Boolean get() = p.getBoolean("auto_update_check", false)
+        set(v) = p.edit().putBoolean("auto_update_check", v).apply()
+    /** Last auto update check (epoch ms), so it runs at most once a day. */
+    var lastUpdateCheckMs: Long get() = p.getLong("last_update_check_ms", 0)
+        set(v) = p.edit().putLong("last_update_check_ms", v).apply()
     /** Hide floating overlay while Minilyrics itself is open (default). */
     var hideOverlayInOwnApp: Boolean
         get() = p.getBoolean("hide_overlay_in_own_app", true)

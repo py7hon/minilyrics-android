@@ -36,6 +36,47 @@ fun main() {
         check(gate.onScreenOff(aodShowing = false) == AodPowerGate.ScreenOffDecision.LAUNCH_CANDIDATE)
     }
 
+    run("AodPlaybackGate launches only while actually playing") {
+        val playing = AodPlaybackGate.STATE_PLAYING
+        val paused = AodPlaybackGate.STATE_PAUSED
+        val stopped = AodPlaybackGate.STATE_STOPPED
+        val buffering = AodPlaybackGate.STATE_BUFFERING
+
+        // Playing / buffering: auto-AOD may launch.
+        check(AodPlaybackGate.shouldAutoLaunch(listOf(playing), false))
+        check(AodPlaybackGate.shouldAutoLaunch(listOf(buffering), false))
+        check(AodPlaybackGate.shouldAutoLaunch(listOf(paused, playing), false))
+
+        // Paused, stopped, or no player: never launch, even if a
+        // stale cached flag still says playing (remembered track).
+        check(!AodPlaybackGate.shouldAutoLaunch(listOf(paused), true))
+        check(!AodPlaybackGate.shouldAutoLaunch(listOf(stopped), true))
+        check(!AodPlaybackGate.shouldAutoLaunch(emptyList(), true))
+
+        // Live check unavailable: cached flag decides.
+        check(AodPlaybackGate.shouldAutoLaunch(null, true))
+        check(!AodPlaybackGate.shouldAutoLaunch(null, false))
+    }
+
+    run("AodPlaybackGate closes AOD only when the player is gone") {
+        val playing = AodPlaybackGate.STATE_PLAYING
+        val paused = AodPlaybackGate.STATE_PAUSED
+        val stopped = AodPlaybackGate.STATE_STOPPED
+        val none = AodPlaybackGate.STATE_NONE
+
+        // Pause keeps the AOD up (resume/seek from AOD).
+        check(!AodPlaybackGate.shouldCloseForMissingPlayer(listOf(paused)))
+        check(!AodPlaybackGate.shouldCloseForMissingPlayer(listOf(playing)))
+
+        // Session gone / stopped / none: close.
+        check(AodPlaybackGate.shouldCloseForMissingPlayer(emptyList()))
+        check(AodPlaybackGate.shouldCloseForMissingPlayer(listOf(stopped)))
+        check(AodPlaybackGate.shouldCloseForMissingPlayer(listOf(none, stopped)))
+
+        // Unavailable check never closes.
+        check(!AodPlaybackGate.shouldCloseForMissingPlayer(null))
+    }
+
     run("Parse.lrc parses synced lines, word tags, and duet alignment") {
         val lrc = """
             [00:01.00][2]<00:01.00>Hello <00:01.50>world
@@ -155,6 +196,16 @@ fun main() {
         check(rx == 550f) { "Expected backing rowX 550, got $rx" }
         val clamped = BackingLayout.rowX(100f, 200f, viewW, margin)
         check(clamped == margin) { "Expected backing rowX clamped to margin $margin, got $clamped" }
+    }
+
+    run("Updater.compareVersions orders semantic versions") {
+        check(Updater.compareVersions("1.24", "1.23") > 0)
+        check(Updater.compareVersions("1.23", "1.23") == 0)
+        check(Updater.compareVersions("1.23", "1.24") < 0)
+        check(Updater.compareVersions("v1.24", "1.23") > 0)
+        check(Updater.compareVersions("2.0", "1.99") > 0)
+        check(Updater.compareVersions("1.24.1", "1.24") > 0)
+        check(Updater.compareVersions("1.9", "1.10") < 0)
     }
 
     println("All $passed core tests passed.")

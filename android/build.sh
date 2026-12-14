@@ -14,6 +14,16 @@ KOTLINC_HOME="${KOTLINC_HOME:-$HOME/toolchain/kotlinc}"
 BT="$ANDROID_HOME/build-tools/34.0.0"
 AJAR="$ANDROID_HOME/platforms/android-34/android.jar"
 OUT=build/manual; rm -rf "$OUT"; mkdir -p "$OUT/res"
+# Release version baked into the APK. Local builds default to 1.23/24.
+# CI tag builds export VERSION_NAME (v1.24 -> 1.24); the versionCode is
+# then derived from the name (1.24.0 -> 12400) so a tagged release always
+# upgrades over older installs and the in-app updater can compare it.
+if [ -n "${VERSION_NAME:-}" ] && [ -z "${VERSION_CODE:-}" ]; then
+  IFS=. read -r _maj _min _patch <<< "$VERSION_NAME"
+  VERSION_CODE=$(( ${_maj:-1} * 10000 + ${_min:-0} * 100 + ${_patch:-0} ))
+fi
+VERSION_NAME="${VERSION_NAME:-1.23}"
+VERSION_CODE="${VERSION_CODE:-24}"
 "$BT/aapt2" compile --dir app/src/main/res -o "$OUT/res.zip"
 "$KOTLINC_HOME/bin/kotlinc" app/src/main/java/com/iqbalrifai/minilyrics/*.kt \
   -classpath "$AJAR" -include-runtime -jvm-target 17 -d "$OUT/classes.jar"
@@ -45,7 +55,7 @@ build_variant() {
   "$BT/aapt2" link -o "$dir/base.apk" -I "$AJAR" \
     --manifest "$dir/AndroidManifest.xml" \
     -A app/src/main/assets --min-sdk-version 26 --target-sdk-version 34 \
-    --version-code 24 --version-name 1.23 "${aapt_extra[@]}" "$OUT/res.zip"
+    --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" "${aapt_extra[@]}" "$OUT/res.zip"
   if [ "$variant" = release ]; then
     # Full R8 optimization/obfuscation: only manifest entry points keep
     # their names and framework-facing methods; everything else may be
@@ -87,8 +97,23 @@ PRO
   cp "$dir/base.apk" "$dir/unsigned.apk"
   (cd "$dir/dex" && zip -q ../unsigned.apk classes.dex)
   "$BT/zipalign" -f 4 "$dir/unsigned.apk" "$dir/aligned.apk"
-  "$BT/apksigner" sign --ks debug.keystore --ks-pass pass:android \
-    --key-pass pass:android --out "$output" "$dir/aligned.apk"
+  # Signing: debug keystore by default. For a real release (e.g. the APK
+  # IzzyOnDroid picks up), sign the release variant with a proper release
+  # keystore instead — NEVER commit it; pass it via env vars:
+  #   RELEASE_KEYSTORE=/path/to/release.keystore RELEASE_KEYSTORE_PASS=...
+  #   RELEASE_KEY_ALIAS=... RELEASE_KEY_PASS=... ./build.sh
+  # The keystore must be created once and backed up: lose it and the app
+  # can never be updated again under the same signing key.
+  local ks=debug.keystore ks_pass=android key_pass=android
+  if [ "$variant" = release ] && [ -n "${RELEASE_KEYSTORE:-}" ]; then
+    ks="$RELEASE_KEYSTORE"
+    ks_pass="${RELEASE_KEYSTORE_PASS:?RELEASE_KEYSTORE_PASS is required with RELEASE_KEYSTORE}"
+    key_pass="${RELEASE_KEY_PASS:-$ks_pass}"
+    echo "Signing release with release keystore: $ks (alias ${RELEASE_KEY_ALIAS:-androiddebugkey})"
+  fi
+  "$BT/apksigner" sign --ks "$ks" --ks-pass "pass:$ks_pass" \
+    --ks-key-alias "${RELEASE_KEY_ALIAS:-androiddebugkey}" \
+    --key-pass "pass:$key_pass" --out "$output" "$dir/aligned.apk"
   "$BT/apksigner" verify --verbose "$output"
   ls -lh "$output"; sha256sum "$output"
 }

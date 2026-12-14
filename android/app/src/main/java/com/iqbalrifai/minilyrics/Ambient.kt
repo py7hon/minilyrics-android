@@ -443,11 +443,17 @@ class LyricsDreamService : DreamService() {
  */
 class AodActivity : android.app.Activity() {
     companion object {
+        /** Set by AodTrigger on automatic launches only. */
+        const val EXTRA_AUTO_LAUNCH = "auto_launch"
         @Volatile var showing = false
         @Volatile var resumedFlag = false
         @Volatile private var instance: AodActivity? = null
         fun closeFromService() { instance?.runOnUiThread { instance?.closeAod() } }
     }
+    // Automatic launch (vs opened manually from inside the app):
+    // only these close themselves when the player disappears.
+    private var autoLaunched = false
+    private var playerGoneSinceElapsed = 0L
     private val handler = Handler(Looper.getMainLooper())
     /** Close and remove the AOD task so unlock returns to the previous
      *  app/lockscreen, never to Minilyrics settings underneath.
@@ -506,6 +512,7 @@ class AodActivity : android.app.Activity() {
             val now = android.os.SystemClock.elapsedRealtime()
             if (now - lastSlowCheck >= 1000L) {
                 lastSlowCheck = now
+                checkPlayerGone(now)
                 header?.refresh()
                 refreshBlurBg()
                 val fp = aodPrefs
@@ -532,6 +539,28 @@ class AodActivity : android.app.Activity() {
             // AOD window position must be identical on every launch.
             // Always vsync while resumed (see DreamService note).
             postFrame()
+        }
+    }
+    /**
+     * Auto-launched AOD only: close when the player/session has been
+     * gone for a sustained 10 s (session churn around track changes
+     * is transient). Pausing keeps the AOD up so the user can resume
+     * or seek; a manual AOD, manual lyrics mode, and an unavailable
+     * session check never auto-close.
+     */
+    private fun checkPlayerGone(now: Long) {
+        if (!autoLaunched || OverlayService.manualPlaying) {
+            playerGoneSinceElapsed = 0L; return
+        }
+        val gone = AodPlaybackGate.shouldCloseForMissingPlayer(
+            AodTrigger.liveSessionStates(this))
+        if (!gone) { playerGoneSinceElapsed = 0L; return }
+        if (playerGoneSinceElapsed == 0L) {
+            playerGoneSinceElapsed = now; return
+        }
+        if (now - playerGoneSinceElapsed >= 10_000L) {
+            AodLog.log(this, L.logAodPlayerGone)
+            closeAod()
         }
     }
     private fun postFrame() {
@@ -635,6 +664,8 @@ class AodActivity : android.app.Activity() {
     }
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        autoLaunched = intent?.getBooleanExtra(EXTRA_AUTO_LAUNCH, false)
+            ?: false
         createdElapsed = android.os.SystemClock.elapsedRealtime()
         instance = this; showing = true; AmbientVisibility.setAod(true)
         LyricsState.restore(this)
@@ -837,12 +868,17 @@ class AodActivity : android.app.Activity() {
     override fun onNewIntent(intent: android.content.Intent?) {
         super.onNewIntent(intent)
         setIntent(intent); showing = true; AmbientVisibility.setAod(true)
+        autoLaunched = intent?.getBooleanExtra(EXTRA_AUTO_LAUNCH, false)
+            ?: false
+        playerGoneSinceElapsed = 0L
         AodLog.log(this, L.logAodNewIntent)
         stopFrames(); postFrame()
     }
     override fun onResume() {
         super.onResume(); showing = true; resumed = true; resumedFlag = true
         resumedOnce = true
+        // Player-gone grace runs from when the AOD is actually visible.
+        playerGoneSinceElapsed = 0L
         // Keep-screen-on only while actually resumed/showing; it must
         // never hold the display awake across a power press / sleep.
         window.addFlags(

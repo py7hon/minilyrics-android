@@ -82,10 +82,14 @@ object AodLog {
  *    Android 14+ silently downgrades unless the user granted it manually.
  *    Now: direct startActivity first (SYSTEM_ALERT_WINDOW holders have a
  *    background-activity-launch exemption), FSI notification as fallback.
- *  - Strict gates (wasUnlocked && playing && lyrics loaded) blocked launch.
- *    Now: toggle on + not dismissed this lock session + playing or a track
- *    seen in the last 30 s; AOD shows placeholder/searching if lyrics are
- *    still loading.
+ *  - Playback gate (user rule, 2026-12-14): auto-AOD launches only
+ *    while a media player is actually playing (live MediaSession
+ *    check, buffering/connecting counts). A paused/stopped/absent
+ *    player never launches it; a remembered track title is not
+ *    enough. Lyrics may still be loading — AOD shows
+ *    placeholder/searching then. An auto-launched AOD closes itself
+ *    only when the player/session disappears entirely; pausing
+ *    keeps it up (see AodPlaybackGate + AodActivity).
  *  - Receiver lived only in OverlayService. Now registered in BOTH
  *    OverlayService and MediaListener (NotificationListenerService), with
  *    event deduplication so the double registration cannot double-launch
@@ -149,6 +153,26 @@ object AodTrigger {
         if (title.isNotBlank()) lastTrackTitle = title
         if (playing) lastTrackElapsed = SystemClock.elapsedRealtime()
     }
+
+    /**
+     * Live MediaSession playback states, or null when the check is
+     * unavailable (notification-listener access not granted). An
+     * empty list is a verified "no player at all", not an error —
+     * callers must not fall back to cached state for it.
+     */
+    fun liveSessionStates(ctx: Context): List<Int>? = try {
+        val msm = ctx.getSystemService(
+            android.media.session.MediaSessionManager::class.java)
+        msm.getActiveSessions(
+            android.content.ComponentName(ctx, MediaListener::class.java))
+            .map { it.playbackState?.state ?: AodPlaybackGate.STATE_NONE }
+    } catch (e: Exception) { null }
+
+    /** Strict auto-AOD gate: something is playing right now. */
+    fun activelyPlaying(ctx: Context): Boolean =
+        OverlayService.manualPlaying ||
+            AodPlaybackGate.shouldAutoLaunch(liveSessionStates(ctx),
+                OverlayService.sharedPlaying || LyricsState.playing)
 
     @Synchronized
     fun markDismissed(ctx: Context) {
@@ -224,26 +248,24 @@ object AodTrigger {
                     return
                 }
                 // User wants AOD visible when waking to lockscreen/notifications:
-                // relaunch if locked, music playing/recent, not dismissed, and
-                // AOD not actually resumed (created-but-behind-keyguard counts).
+                // relaunch only if locked, music actually playing right
+                // now, not dismissed, and AOD not actually resumed
+                // (created-but-behind-keyguard counts). Paused/stopped/
+                // absent player: stay on the lockscreen, no AOD.
                 if (locked && prefs.aodAuto && prefs.aodShowOnWake &&
                     !gate.dismissedThisLock && !AodActivity.resumedFlag) {
-                    LyricsState.restore(ctx)
-                    val recentTrack = lastTrackElapsed != 0L &&
-                        now - lastTrackElapsed < 30_000L
-                    val playing = OverlayService.sharedPlaying || LyricsState.playing
-                    val trackKnown = lastTrackTitle.isNotBlank() ||
-                        LyricsState.songTitle.isNotBlank() ||
-                        OverlayService.nowTitle.isNotBlank()
-                    if ((playing || recentTrack || trackKnown) &&
-                        now - lastLaunchElapsed >= 1000L) {
+                    val playing = activelyPlaying(ctx)
+                    if (playing && now - lastLaunchElapsed >= 1000L) {
                         lastLaunchElapsed = now
                         AodLog.log(ctx, "-> SCREEN_ON locked: relaunch AOD " +
-                            "playing=$playing recent=$recentTrack track=$trackKnown")
+                            "playing=true")
                         val nm = ctx.getSystemService(NotificationManager::class.java)
                         val canFsi = Build.VERSION.SDK_INT < 34 ||
                             (nm?.canUseFullScreenIntent() ?: false)
                         launch(ctx, Settings.canDrawOverlays(ctx), canFsi)
+                    } else if (!playing) {
+                        AodLog.log(ctx, "SCREEN_ON locked " +
+                            L.logCancelNotPlaying)
                     }
                 }
             }
@@ -272,23 +294,14 @@ object AodTrigger {
                     AodPowerGate.ScreenOffDecision.LAUNCH_CANDIDATE ->
                         saveGate(ctx)
                 }
-                LyricsState.restore(ctx)
-                val recentTrack = lastTrackElapsed != 0L &&
-                    now - lastTrackElapsed < 30_000L
-                val playing = OverlayService.sharedPlaying || LyricsState.playing
-                val trackKnown = lastTrackTitle.isNotBlank() ||
-                    LyricsState.songTitle.isNotBlank() ||
-                    OverlayService.nowTitle.isNotBlank()
-                val lyricsReady = OverlayService.sharedLines.isNotEmpty() ||
-                    LyricsState.currentLine.isNotBlank()
+                val playing = activelyPlaying(ctx)
                 val overlayOk = Settings.canDrawOverlays(ctx)
                 val nm = ctx.getSystemService(NotificationManager::class.java)
                 val canFsi = Build.VERSION.SDK_INT < 34 ||
                     (nm?.canUseFullScreenIntent() ?: false)
                 AodLog.log(ctx, "SCREEN_OFF auto=${prefs.aodAuto} " +
                     "wasUnlocked=$wasUnlockedBeforeOff dismissed=${gate.dismissedThisLock} " +
-                    "playing=$playing recentTrack=$recentTrack track=$trackKnown " +
-                    "lyrics=$lyricsReady overlay=$overlayOk fsi=$canFsi")
+                    "playing=$playing overlay=$overlayOk fsi=$canFsi")
                 if (!prefs.aodAuto) {
                     AodLog.log(ctx, L.logCancelAutoOff); return
                 }
@@ -297,8 +310,10 @@ object AodTrigger {
                     // from the unlocked state clears it in the gate.
                     AodLog.log(ctx, L.logCancelDismissed); return
                 }
-                if (!playing && !recentTrack && !trackKnown) {
-                    AodLog.log(ctx, L.logCancelNoTrack); return
+                if (!playing) {
+                    // Paused, stopped, or no player at all: locking the
+                    // phone must not bring up AOD lyrics.
+                    AodLog.log(ctx, L.logCancelNotPlaying); return
                 }
                 if (now - lastLaunchElapsed < 1000L) {
                     AodLog.log(ctx, L.logDebounce); return
@@ -320,6 +335,10 @@ object AodTrigger {
         val intent = Intent(ctx, AodActivity::class.java).addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
+            // Marks this as an automatic launch: only these close
+            // themselves when the player disappears. A manual AOD
+            // opened from inside the app stays until the user closes it.
+            .putExtra(AodActivity.EXTRA_AUTO_LAUNCH, true)
         AodLog.log(ctx, "AOD launch attempt overlay=$overlayOk fsi=$canFsi " +
             "screenOn=$screenOn showing=${AodActivity.showing} " +
             "resumed=${AodActivity.resumedFlag}")
