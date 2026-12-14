@@ -1,13 +1,25 @@
 name: Release APK
 
+# Every push to main publishes a new GitHub Release with an
+# auto-incremented version (latest vX.Y tag -> vX.(Y+1)), so the
+# in-app updater always sees the newest main build. Pushing a manual
+# v* tag still works and releases that exact version instead.
+# The tag created here uses GITHUB_TOKEN, which does not retrigger
+# workflows, so this cannot loop.
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [ main ]
+    tags: [ 'v*' ]
   workflow_dispatch:
 
 permissions:
   contents: write
+
+# Serialize releases so two quick pushes cannot both compute the
+# same next version from the same latest tag.
+concurrency:
+  group: release-main
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -17,6 +29,25 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute release version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            LATEST="$(git tag --list 'v[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)"
+            LATEST="${LATEST:-v1.23}"
+            MAJOR="${LATEST#v}"
+            MAJOR="${MAJOR%%.*}"
+            MINOR="${LATEST##*.}"
+            TAG="v${MAJOR}.$((MINOR + 1))"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "Releasing $TAG"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -42,28 +73,25 @@ jobs:
           cd android && ./test.sh
 
       - name: Build debug and release APKs
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version }}
         run: |
           chmod +x android/build.sh
           cd android && ./build.sh
           cd .. && ls -lh *.apk
 
       - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          name: Minilyrics Android ${{ github.ref_name }}
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Minilyrics Android ${{ steps.version.outputs.tag }}
           generate_release_notes: true
           overwrite_files: true
           body: |
-            ## What's in Minilyrics Android v1.23
+            ## Minilyrics Android ${{ steps.version.outputs.tag }}
 
-            - **Floating Synced-Lyrics Overlay:** Lyrics-only overlay (`SYSTEM_ALERT_WINDOW`) with `Choreographer` vsync rendering, IME avoidance, and foreground notification controls.
-            - **Effects & Custom Editor:** 30+ built-in effects plus a custom KaraFX/ASS effect editor (GUI timeline and ASS code mode).
-            - **Duet & Backing Vocals:** Left/right duet alignment, distinct vocal colours, and top-right backing vocals.
-            - **Lock Screen & AOD:** Full-screen AOD mode (`AodActivity`) with verified direct launch (full-screen-intent notification used only as fallback), `DreamService` screensaver, and ongoing lock-screen notification.
-            - **Transliteration & Translation:** Romaji/romaja/pinyin sub-lines and automatic lyric translation.
-            - **Themes & Fonts:** 16 preset themes, Custom theme pickers, local `.ttf`/`.otf` import, and live Google Fonts browser.
-            - **9 Lyrics Providers:** Apple, LyricsPlus, LrcRed, bLyrics, Unison, AMLL, LRCLIB, NetEase, and RMM with configurable order and per-track selection.
+            Automatic release from the latest `main` build. See the
+            generated notes below for what changed.
 
             ### APKs
             - `minilyrics-release.apk` — R8-minified release build (recommended).
