@@ -30,6 +30,8 @@
         </activity>
         <activity android:name=".FontBrowserActivity" android:exported="false"
             android:label="Google Fonts"/>
+        <activity android:name=".SharePreviewActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"/>
         <!-- AOD lives in its own task: sharing MainActivity's task made
              unlock/close reveal Minilyrics settings instead of returning
              to the previous app. -->
@@ -58,6 +60,11 @@
             <meta-data android:name="android.service.dream"
                 android:resource="@xml/dream_info"/>
         </service>
+        <!-- Serves share-card PNGs from cache to the share sheet. -->
+        <provider android:name=".ShareFileProvider"
+            android:authorities="com.iqbalrifai.minilyrics.sharefiles"
+            android:exported="false"
+            android:grantUriPermissions="true"/>
         <service android:name=".MediaListener" android:exported="false"
             android:label="@string/listener_label"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">

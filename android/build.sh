@@ -67,6 +67,8 @@ build_variant() {
 -keep class com.iqbalrifai.minilyrics.OverlayService { public <init>(); public *; protected *; }
 -keep class com.iqbalrifai.minilyrics.MediaListener { public <init>(); public *; protected *; }
 -keep class com.iqbalrifai.minilyrics.LyricsDreamService { public <init>(); public *; protected *; }
+-keep class com.iqbalrifai.minilyrics.ShareFileProvider { public <init>(); public *; protected *; }
+-keep class com.iqbalrifai.minilyrics.SharePreviewActivity { public <init>(); public *; protected *; }
 -allowaccessmodification
 -overloadaggressively
 -repackageclasses ''
@@ -86,6 +88,8 @@ PRO
 -keep class com.iqbalrifai.minilyrics.AodActivity$* { *; }
 -keep class com.iqbalrifai.minilyrics.FontBrowserActivity { *; }
 -keep class com.iqbalrifai.minilyrics.FontBrowserActivity$* { *; }
+-keep class com.iqbalrifai.minilyrics.ShareFileProvider { *; }
+-keep class com.iqbalrifai.minilyrics.SharePreviewActivity { *; }
 -dontwarn kotlin.**
 -dontwarn org.jetbrains.annotations.**
 -ignorewarnings
@@ -115,6 +119,21 @@ PRO
     --ks-key-alias "${RELEASE_KEY_ALIAS:-androiddebugkey}" \
     --key-pass "pass:$key_pass" --out "$output" "$dir/aligned.apk"
   "$BT/apksigner" verify --verbose "$output"
+  # Every component named in the manifest must survive R8 under its real
+  # name, or Android crashes instantiating it (a renamed ContentProvider
+  # force-closes the app on open). Fail the build instead of shipping it.
+  local dex_strings
+  dex_strings="$(unzip -p "$output" classes.dex | strings)"
+  local comp
+  for comp in $(grep -o 'android:name="[^"]*"' app/src/main/AndroidManifest.xml \
+      | cut -d'"' -f2 | grep '^\.' | sort -u); do
+    local cls="Lcom/iqbalrifai/minilyrics/${comp#.};"
+    if ! grep -qF "$cls" <<< "$dex_strings"; then
+      echo "ERROR: manifest component $comp missing from dex ($output)" >&2
+      exit 1
+    fi
+  done
+  echo "Manifest components all present in dex: $output"
   ls -lh "$output"; sha256sum "$output"
 }
 

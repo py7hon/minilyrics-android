@@ -1,0 +1,2 @@
+- Share lyric card: its own page with live preview, pick any lines from the whole song (up to 6), choose a theme (Album, Dark, Light, Purple, Code), then share as an Apple Music / Spotify-style image
+- New karaoke effect "Code Syntax": lyrics typed letter by letter like JavaScript in a code editor, monospace with VS Code syntax colours and a blinking block cursor

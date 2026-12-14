@@ -77,6 +77,18 @@ fun main() {
         check(!AodPlaybackGate.shouldCloseForMissingPlayer(null))
     }
 
+    run("ShareCard.pickLines picks card lines, gap-safe") {
+        val normal = ShareCard.pickLines("prev", "current", "next")
+        check(normal == ShareCard.CardLines("prev", "current", "next"))
+        // Instrumental gap: next line becomes the main line.
+        val gap = ShareCard.pickLines("prev", "  ", "next")
+        check(gap == ShareCard.CardLines("prev", "next", ""))
+        val tail = ShareCard.pickLines("prev", "", "")
+        check(tail == ShareCard.CardLines("", "prev", ""))
+        check(ShareCard.pickLines("", "", "") == null)
+        check(ShareCard.pickLines(" ", " ", " ") == null)
+    }
+
     run("Parse.lrc parses synced lines, word tags, and duet alignment") {
         val lrc = """
             [00:01.00][2]<00:01.00>Hello <00:01.50>world
@@ -206,6 +218,38 @@ fun main() {
         check(Updater.compareVersions("2.0", "1.99") > 0)
         check(Updater.compareVersions("1.24.1", "1.24") > 0)
         check(Updater.compareVersions("1.9", "1.10") < 0)
+    }
+
+    run("CodeSyntax colours are stable and role-based") {
+        check(CodeSyntax.colorFor("forever") ==
+            CodeSyntax.colorFor("forever "))
+        check(CodeSyntax.colorFor("forever") == CodeSyntax.KEYWORD)
+        check(CodeSyntax.colorFor("return") == CodeSyntax.KEYWORD)
+        check(CodeSyntax.colorFor("2026") == CodeSyntax.NUMBER)
+        check(CodeSyntax.colorFor("Tokyo") == CodeSyntax.TYPE)
+        check(CodeSyntax.colorFor("") == CodeSyntax.PLAIN)
+        val palette = setOf(CodeSyntax.PLAIN, CodeSyntax.KEYWORD,
+            CodeSyntax.STRING, CodeSyntax.FUNCTION, CodeSyntax.TYPE)
+        check(CodeSyntax.colorFor("melody") in palette)
+        check(CodeSyntax.cursorVisible(0))
+        check(!CodeSyntax.cursorVisible(530))
+        check(CodeSyntax.cursorVisible(1060))
+        // Letter-by-letter typing reveal.
+        check(CodeSyntax.typedChars(5, 0f) == 0)
+        check(CodeSyntax.typedChars(5, 0.01f) == 1)
+        check(CodeSyntax.typedChars(5, 0.5f) == 3)
+        check(CodeSyntax.typedChars(5, 1f) == 5)
+        check(CodeSyntax.typedChars(0, 0.5f) == 0)
+    }
+
+    run("ShareCard.toggleSelection caps lines and never empties") {
+        check(ShareCard.toggleSelection(setOf(3), 4) == setOf(3, 4))
+        check(ShareCard.toggleSelection(setOf(3, 4), 3) == setOf(4))
+        check(ShareCard.toggleSelection(setOf(3), 3) == null)
+        val full = (0 until ShareCard.MAX_LINES).toSet()
+        check(ShareCard.toggleSelection(full, 99) == null)
+        check(ShareCard.toggleSelection(full, 0)!!.size ==
+            ShareCard.MAX_LINES - 1)
     }
 
     println("All $passed core tests passed.")

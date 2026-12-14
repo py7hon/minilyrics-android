@@ -329,13 +329,74 @@ object BackingLayout {
     }
 }
 
+/**
+ * "Code syntax" karaoke effect: lyrics typed letter by letter like
+ * JavaScript in a code editor — monospace, VS Code Dark+ syntax
+ * colours per word, editor line highlight and a blinking block
+ * cursor at the typing point. Upcoming words are not shown yet;
+ * they appear as they are "typed". Colours are stable per word
+ * (same word, same colour on every line). Pure logic so it is
+ * unit-testable on the JVM.
+ */
+object CodeSyntax {
+    const val PLAIN = 0xFF9CDCFE.toInt()    // JS variables, light blue
+    const val KEYWORD = 0xFF569CD6.toInt()  // JS keywords, blue
+    const val STRING = 0xFFCE9178.toInt()   // JS strings, orange
+    const val FUNCTION = 0xFFDCDCAA.toInt() // JS functions, pale yellow
+    const val NUMBER = 0xFFB5CEA8.toInt()   // JS numbers, pale green
+    const val TYPE = 0xFF4EC9B0.toInt()     // JS classes/types, teal
+    const val COMMENT = 0xFF6A9955.toInt()  // JS comments, green
+    const val CURSOR = 0xFFAEAFAD.toInt()   // editor caret grey
+
+    private val KEYWORDS = setOf(
+        "const", "let", "var", "function", "return", "if", "else",
+        "for", "while", "async", "await", "new", "class", "extends",
+        "import", "from", "export", "default", "typeof", "instanceof",
+        "in", "of", "true", "false", "null", "undefined", "this",
+        "try", "catch", "finally", "throw", "switch", "case", "break",
+        "continue", "delete", "yield", "static", "get", "set",
+        "console", "log", "love", "heart", "forever")
+
+    // Weighted role cycle for ordinary lyric words.
+    private val ROLES = intArrayOf(
+        PLAIN, KEYWORD, STRING, PLAIN, FUNCTION, PLAIN, TYPE, KEYWORD)
+
+    fun colorFor(word: String): Int {
+        val w = word.trim().trim(',', '.', ';', ':', '!', '?', '"', '\'',
+            '(', ')', '[', ']', '{', '}')
+        if (w.isEmpty()) return PLAIN
+        if (w.any { it.isDigit() }) return NUMBER
+        val lower = w.lowercase()
+        if (lower in KEYWORDS) return KEYWORD
+        if (w[0].isUpperCase() && w.drop(1).any { it.isLowerCase() })
+            return TYPE
+        var hash = 0
+        for (ch in lower) hash = hash * 31 + ch.code
+        return ROLES[(hash and Int.MAX_VALUE) % ROLES.size]
+    }
+
+    /** Editor block cursor blink: ~530 ms on, ~530 ms off. */
+    fun cursorVisible(nowMs: Long): Boolean = (nowMs / 530L) % 2L == 0L
+
+    /**
+     * How many letters of the active word are "typed" at word
+     * progress [p]: at least the first letter as soon as the word
+     * starts, the whole word by its end.
+     */
+    fun typedChars(wordLength: Int, p: Float): Int {
+        if (wordLength <= 0) return 0
+        val n = kotlin.math.ceil(p.coerceIn(0f, 1f) * wordLength).toInt()
+        return n.coerceIn(if (p > 0f) 1 else 0, wordLength)
+    }
+}
+
 object Config {
     val EFFECTS = listOf("star_bounce","zoom","pulse","wave","bounce","slide","rise","tilt",
         "stretch","shake","shimmer","neon","float","pop","fade","sweep","glow","none",
         // v1.4 additions (beyond MiniLyrics V2's original 18)
         "rainbow","glitch","typewriter","neon_pulse","fire","ice","bounce_word",
         "elastic","spin","blur_focus","underline_sweep","highlight_box",
-        "karaoke_jadul")
+        "karaoke_jadul","code_syntax")
     // Defaults from MiniLyrics V2 config.toml (Catppuccin Mocha)
     const val FONT_ACTIVE = 30; const val FONT_SIDE = 14; const val FONT_SUB = 14
     const val FONT_TITLE = 20; const val FONT_ARTIST = 15

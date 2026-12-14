@@ -74,6 +74,7 @@ object L {
         "underline_sweep" -> s("Garis Bawah", "Underline")
         "highlight_box" -> s("Kotak Sorot", "Highlight Box")
         "karaoke_jadul" -> s("Karaoke Jadul", "Retro Karaoke")
+        "code_syntax" -> s("Ngoding (Syntax)", "Code Syntax")
         else -> effect
     }
     val offset get() = "Offset"
@@ -300,6 +301,29 @@ object L {
     val notifLockAction get() = s("Kunci", "Lock")
     val notifUnlockAction get() = s("Buka kunci", "Unlock")
     val notifCloseAction get() = s("Tutup", "Close")
+    val notifShareAction get() = s("Bagikan", "Share")
+    val shareCard get() = s("Bagikan kartu lirik", "Share lyric card")
+    val shareNoLyric get() = s(
+        "Belum ada lirik yang jalan buat dibagikan",
+        "No lyric is playing yet to share")
+    val shareFailed get() = s(
+        "Gagal membuat kartu lirik", "Could not create the lyric card")
+    val sharePageTitle get() = s("Kartu lirik", "Lyric card")
+    val shareThemeLabel get() = s("Tema", "Theme")
+    val sharePickLyrics get() = s("Pilih lirik", "Pick lyrics")
+    val sharePickNote get() = s(
+        "Ketuk baris buat memilih, maksimal 6 baris",
+        "Tap lines to select, up to 6 lines")
+    val shareNow get() = s("Bagikan", "Share")
+    val shareTranslit get() = s("Transliterasi", "Transliteration")
+    fun shareThemeName(theme: String): String = when (theme) {
+        "album" -> "Album"
+        "dark" -> s("Gelap", "Dark")
+        "light" -> s("Terang", "Light")
+        "purple" -> s("Ungu", "Purple")
+        "code" -> s("Ngoding", "Code")
+        else -> theme
+    }
     val lyricChannelName get() = s("Lirik (layar kunci / AOD)",
         "Lyrics (lock screen / AOD)")
     val lyricChannelDesc get() = s("Baris lirik saat ini di layar kunci / AOD",

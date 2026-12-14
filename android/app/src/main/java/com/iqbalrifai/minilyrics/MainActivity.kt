@@ -343,6 +343,9 @@ class MainActivity : Activity() {
         nav(if (Responsive.isCar(this)) L.carFullscreen else L.aod, if (prefs.aodLyricsMode == "full") L.aodFull else L.aodCompact, Page.AOD)
         nav(L.options, null, Page.ADVANCED)
         nav(L.about, Updater.currentVersionName(this), Page.ABOUT, divider = false)
+        val shareBtn = Ui.primaryButton(this, L.shareCard) {
+            ShareCard.openPreview(this)
+        }
         if (Responsive.isWide(this)) {
             // Two-pane home on tablet/TV: title/status left, nav right.
             val left = LinearLayout(this).apply {
@@ -351,6 +354,7 @@ class MainActivity : Activity() {
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     .apply { rightMargin = dp(24) }
                 addView(title); addView(tagline); addView(statusTv)
+                addView(shareBtn)
             }
             card.layoutParams = LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f)
@@ -361,6 +365,7 @@ class MainActivity : Activity() {
         } else {
             col.addView(title); col.addView(tagline)
             col.addView(statusTv); col.addView(card)
+            col.addView(shareBtn)
         }
     }
 

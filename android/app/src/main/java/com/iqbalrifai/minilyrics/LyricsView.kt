@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.PI
@@ -93,6 +94,17 @@ class LyricsView(ctx: Context) : View(ctx) {
     var positionMs: Long = 0
     var offsetMs: Long = 0
     var effect: String = "star_bounce"
+        set(v) {
+            if (field != v) {
+                // Code-syntax measures words in monospace; switching
+                // to/from it must rebuild the measured layout.
+                if (field == "code_syntax" || v == "code_syntax") {
+                    fullBlocks = emptyArray()
+                    fullLayoutChecksum = Int.MIN_VALUE
+                }
+                field = v
+            }
+        }
     var instrumentalStyle: String = "dots"
         set(v) {
             if (field != v) {
@@ -225,6 +237,12 @@ class LyricsView(ctx: Context) : View(ctx) {
         typeface = Typeface.create("sans-serif", Typeface.BOLD_ITALIC)
     }
     private val boldTypeface get() = boldFace
+    // Code-syntax effect always renders monospace, like an editor,
+    // whatever lyric font the user picked for other effects.
+    private val monoBold: Typeface =
+        Typeface.create("monospace", Typeface.BOLD)
+    private val mainTypeface get() =
+        if (effect == "code_syntax") monoBold else boldFace
     private val italicTypeface get() = italicFace // cached: was created per line per frame
     private var drawAlphaCap = 255
     private val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
@@ -637,7 +655,7 @@ class LyricsView(ctx: Context) : View(ctx) {
         if (!fullMode && !line.isBg)
             drawAlphaCap = max(drawAlphaCap, EffectRender.MIN_WORD_ALPHA)
         paint.textSize = effSize
-        val wantFace = if (line.isBg) italicTypeface else boldTypeface
+        val wantFace = if (line.isBg) italicTypeface else mainTypeface
         if (paint.typeface !== wantFace) paint.typeface = wantFace
         val margin = BLOCK_MARGIN_DP * density
         // Solo / duet singer 2 / group each keep their own colour, also
@@ -738,6 +756,10 @@ class LyricsView(ctx: Context) : View(ctx) {
         } else {
             val sung = pos >= line.endMs
             paint.color = when {
+                // Editor look: finished lines stay readable plain,
+                // upcoming lines read as dim comments.
+                effect == "code_syntax" && sung -> CodeSyntax.PLAIN
+                effect == "code_syntax" -> CodeSyntax.COMMENT
                 sung -> voiceColor
                 effect == "karaoke_jadul" -> Color.WHITE
                 else -> theme.active
@@ -855,7 +877,7 @@ class LyricsView(ctx: Context) : View(ctx) {
             }
             val effSize = if (line.isBg) activeSize * 0.72f else activeSize
             paint.textSize = effSize
-            paint.typeface = if (line.isBg) italicTypeface else boldTypeface
+            paint.typeface = if (line.isBg) italicTypeface else mainTypeface
             val (ww, rs, rw) = wrapWords(line.words, paint, maxW)
             bgPaint.textSize = effSize * 0.62f
             val (bw, brs, brw) = wrapWords(line.backing, bgPaint, maxW)
@@ -1153,6 +1175,35 @@ class LyricsView(ctx: Context) : View(ctx) {
         color = color or 0xFF000000.toInt()
         val wordAlpha = if (fullMode) min(tr.alpha, drawAlphaCap)
             else EffectRender.effectiveAlpha(drawAlphaCap, tr.alpha)
+        if (effect == "code_syntax") {
+            // Typing JS in an editor: monospace syntax colours, the
+            // active word appears letter by letter, upcoming words
+            // are not on screen yet, blinking block cursor sits at
+            // the typing point.
+            paint.typeface = monoBold
+            if (!isActive && p < 1f) return // not typed yet
+            val syntax = CodeSyntax.colorFor(word.text)
+            val shown = if (isActive) {
+                val n = CodeSyntax.typedChars(word.text.length, p)
+                word.text.substring(0, n)
+            } else word.text
+            paint.color = if (isActive)
+                lerpColor(syntax, Color.WHITE, arc * 0.25f) else syntax
+            paint.alpha = wordAlpha
+            if (shown.isNotEmpty())
+                drawHaloText(canvas, shown, x, baseY, paint)
+            if (isActive &&
+                CodeSyntax.cursorVisible(SystemClock.uptimeMillis())) {
+                val caretX = x + paint.measureText(shown)
+                paint.color = CodeSyntax.CURSOR
+                paint.alpha = 220
+                canvas.drawRect(caretX, baseY - fontSize * 0.82f,
+                    caretX + fontSize * 0.52f, baseY + fontSize * 0.18f,
+                    paint)
+            }
+            paint.alpha = 255
+            return
+        }
         if (effect == "karaoke_jadul") {
             // Old-school karaoke VCD: bold white text, dark outline,
             // colour wipe left-to-right in the singer's voice colour.

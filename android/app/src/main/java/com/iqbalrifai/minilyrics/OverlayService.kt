@@ -41,6 +41,7 @@ class OverlayService : Service() {
         const val ACTION_FONT_CHANGED = "font_changed"
         const val ACTION_PROVIDER = "provider"
         const val ACTION_VISIBILITY_CHANGED = "visibility_changed"
+        const val ACTION_SHARE = "share_card"
         @Volatile var running = false
         @Volatile var locked = false
         @Volatile var nowTitle = ""; @Volatile var nowArtist = ""
@@ -179,6 +180,7 @@ class OverlayService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> { stopSelf(); return START_NOT_STICKY }
+            ACTION_SHARE -> ShareCard.openPreview(this)
             ACTION_UNLOCK -> setLocked(false)
             ACTION_LOCK -> setLocked(true)
             ACTION_OFFSET_MINUS -> { prefs.offsetMs -= 100; syncViewPrefs(); refreshNotification(true) }
@@ -300,6 +302,7 @@ class OverlayService : Service() {
             .setCategory(Notification.CATEGORY_SERVICE)
             .setShowWhen(true)
             .setOnlyAlertOnce(true)
+            .addAction(Notification.Action.Builder(null, L.notifShareAction, pi(ACTION_SHARE, 18)).build())
             .addAction(Notification.Action.Builder(null, "Offset −", pi(ACTION_OFFSET_MINUS, 11)).build())
             .addAction(Notification.Action.Builder(null, "Offset +", pi(ACTION_OFFSET_PLUS, 12)).build())
             .addAction(Notification.Action.Builder(null, "A−", pi(ACTION_FONT_MINUS, 13)).build())
