@@ -633,27 +633,67 @@ class MainActivity : Activity() {
             instrumentalCodes.indexOf(prefs.instrumentalStyle)) {
             prefs.instrumentalStyle = instrumentalCodes[it]
         })
-        val offsetTv = label("${L.offset}: ${prefs.offsetMs} ms")
+        // Offset calibration: slider -2000..+2000 ms, nudge +/-50 ms,
+        // reset to 0. Edits go to the current player's slot when a
+        // player is known, otherwise to the global fallback.
+        val offsetPkg = OverlayService.nowPackage
+        fun offsetValue() = prefs.effectiveOffsetMs(offsetPkg)
+        val offsetTv = label("")
+        val offsetScopeTv = label(
+            if (offsetPkg.isBlank()) L.offsetGlobalScope
+            else L.offsetPlayerScope(offsetPkg, prefs.offsetMs))
+        offsetScopeTv.textSize = 13f; offsetScopeTv.setTextColor(Ui.SECONDARY)
+        val offsetHintTv = label(L.offsetHint)
+        offsetHintTv.textSize = 13f; offsetHintTv.setTextColor(Ui.SECONDARY)
+        val offsetSlider = SeekBar(this).apply {
+            max = (OffsetCalibration.MAX_MS - OffsetCalibration.MIN_MS).toInt()
+            progress = OffsetCalibration.sliderProgress(offsetValue())
+        }
+        fun refreshOffsetUi() {
+            offsetTv.text = "${L.offset}: ${offsetValue()} ms"
+            val p = OffsetCalibration.sliderProgress(offsetValue())
+            if (offsetSlider.progress != p) offsetSlider.progress = p
+        }
+        fun setOffset(v: Long) {
+            prefs.setEffectiveOffsetMs(offsetPkg, v); refreshOffsetUi()
+        }
+        offsetSlider.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, pr: Int, u: Boolean) {
+                    if (u) setOffset(OffsetCalibration.offsetForSlider(pr))
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
         card.addView(offsetTv)
+        card.addView(offsetScopeTv)
+        card.addView(offsetHintTv)
+        card.addView(offsetSlider)
         val offsetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        offsetRow.addView(Button(this).apply {
-            text = "−100 ms"; isAllCaps = false; setTextColor(Ui.TEXT)
-            background = Ui.rounded(this@MainActivity, Ui.CARD2, 12)
-            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
-                .apply { rightMargin = dp(8) }
-            setOnClickListener {
-                prefs.offsetMs -= 100; offsetTv.text = "${L.offset}: ${prefs.offsetMs} ms"
-            }
-        })
-        offsetRow.addView(Button(this).apply {
-            text = "+100 ms"; isAllCaps = false; setTextColor(Ui.TEXT)
-            background = Ui.rounded(this@MainActivity, Ui.CARD2, 12)
-            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
-            setOnClickListener {
-                prefs.offsetMs += 100; offsetTv.text = "${L.offset}: ${prefs.offsetMs} ms"
-            }
-        })
+        fun offsetButton(text: String, weight: Float, last: Boolean,
+                         onClick: () -> Unit) {
+            offsetRow.addView(Button(this).apply {
+                this.text = text; isAllCaps = false; setTextColor(Ui.TEXT)
+                background = Ui.rounded(this@MainActivity, Ui.CARD2, 12)
+                layoutParams = LinearLayout.LayoutParams(0, dp(48), weight)
+                    .apply { if (!last) rightMargin = dp(8) }
+                setOnClickListener { onClick() }
+            })
+        }
+        offsetButton("−50 ms", 1f, false) {
+            setOffset(OffsetCalibration.nudge(offsetValue(),
+                -OffsetCalibration.NUDGE_MS))
+        }
+        offsetButton(L.offsetReset, 1f, false) { setOffset(0) }
+        if (offsetPkg.isNotBlank()) offsetButton(L.offsetUseGlobal, 1.2f, false) {
+            prefs.setPlayerOffsetMs(offsetPkg, null); refreshOffsetUi()
+        }
+        offsetButton("+50 ms", 1f, true) {
+            setOffset(OffsetCalibration.nudge(offsetValue(),
+                OffsetCalibration.NUDGE_MS))
+        }
         card.addView(offsetRow)
+        refreshOffsetUi()
         val fontSizeTv = label("${L.fontSize}: ${prefs.fontActive}")
         card.addView(fontSizeTv)
         card.addView(SeekBar(this).apply {

@@ -359,7 +359,7 @@ class LyricsView(ctx: Context) : View(ctx) {
             contentMaxWidthDp * density else width.toFloat()
         val w = min(width.toFloat(), maxW)
         val xOffset = (width - w) / 2f
-        val pos = positionMs + offsetMs
+        val pos = OffsetCalibration.apply(positionMs, offsetMs)
         val activeSize = fontActiveSp * density * 0.72f
         val saveCount = canvas.save()
         // Clip is exactly the full view, every frame: a clip left over

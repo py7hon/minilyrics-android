@@ -410,8 +410,32 @@ class Prefs(ctx: Context) {
     private val p = ctx.getSharedPreferences("minilyrics", Context.MODE_PRIVATE)
     var effect: String get() = p.getString("karaoke_effect", "star_bounce") ?: "star_bounce"
         set(v) = p.edit().putString("karaoke_effect", v).apply()
-    var offsetMs: Long get() = p.getLong("offset_ms", 0)
-        set(v) = p.edit().putLong("offset_ms", v).apply()
+    /** Legacy global lyric offset (ms). Positive = lyrics shown earlier.
+     *  Still the fallback for players without their own calibration. */
+    var offsetMs: Long get() = OffsetCalibration.clamp(p.getLong("offset_ms", 0))
+        set(v) = p.edit().putLong("offset_ms", OffsetCalibration.clamp(v)).apply()
+    /** Offset saved for one player package, or null if never calibrated. */
+    fun playerOffsetMs(packageName: String?): Long? {
+        val key = OffsetCalibration.playerKey(packageName) ?: return null
+        return if (p.contains(key)) OffsetCalibration.clamp(p.getLong(key, 0)) else null
+    }
+    /** Save a player's offset; null clears it back to the global fallback. */
+    fun setPlayerOffsetMs(packageName: String?, valueMs: Long?) {
+        val key = OffsetCalibration.playerKey(packageName) ?: return
+        val e = p.edit()
+        if (valueMs == null) e.remove(key)
+        else e.putLong(key, OffsetCalibration.clamp(valueMs))
+        e.apply()
+    }
+    /** Effective offset for a player: its own value, else the global one. */
+    fun effectiveOffsetMs(packageName: String?): Long =
+        OffsetCalibration.resolve(playerOffsetMs(packageName), offsetMs)
+    /** Write an offset to the player's slot, or the global slot when no
+     *  player is known (manual mode / nothing playing). */
+    fun setEffectiveOffsetMs(packageName: String?, valueMs: Long) {
+        if (OffsetCalibration.playerKey(packageName) == null) offsetMs = valueMs
+        else setPlayerOffsetMs(packageName, valueMs)
+    }
     /** Rhythm-game audio/output latency calibration (ms, +/-). */
     var rhythmLatencyMs: Long get() = p.getLong("rhythm_latency_ms", 0)
         set(v) = p.edit().putLong("rhythm_latency_ms",

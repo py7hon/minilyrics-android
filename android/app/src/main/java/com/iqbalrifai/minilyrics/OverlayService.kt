@@ -45,6 +45,8 @@ class OverlayService : Service() {
         @Volatile var running = false
         @Volatile var locked = false
         @Volatile var nowTitle = ""; @Volatile var nowArtist = ""
+        /** Package of the player behind the current media session. */
+        @Volatile var nowPackage = ""
         @Volatile var nowAlbum = ""
         @Volatile var nowDurationMs = 0L
         @Volatile var providerName = ""
@@ -160,7 +162,7 @@ class OverlayService : Service() {
         super.onCreate()
         instance = this
         prefs = Prefs(this)
-        sharedOffsetMs = prefs.offsetMs
+        sharedOffsetMs = prefs.effectiveOffsetMs(nowPackage)
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         startForegroundWithNotification()
         buildOverlay()
@@ -183,8 +185,8 @@ class OverlayService : Service() {
             ACTION_SHARE -> ShareCard.openPreview(this)
             ACTION_UNLOCK -> setLocked(false)
             ACTION_LOCK -> setLocked(true)
-            ACTION_OFFSET_MINUS -> { prefs.offsetMs -= 100; syncViewPrefs(); refreshNotification(true) }
-            ACTION_OFFSET_PLUS -> { prefs.offsetMs += 100; syncViewPrefs(); refreshNotification(true) }
+            ACTION_OFFSET_MINUS -> { nudgeOffset(-OffsetCalibration.NUDGE_MS) }
+            ACTION_OFFSET_PLUS -> { nudgeOffset(OffsetCalibration.NUDGE_MS) }
             ACTION_FONT_MINUS -> { prefs.fontActive -= 2; syncViewPrefs(); refreshNotification(true) }
             ACTION_FONT_PLUS -> { prefs.fontActive += 2; syncViewPrefs(); refreshNotification(true) }
             ACTION_EFFECT -> {
@@ -351,7 +353,8 @@ class OverlayService : Service() {
             refreshNotification()
             return
         }
-        val pos = interpolatedPositionMs() + prefs.offsetMs
+        val pos = OffsetCalibration.apply(interpolatedPositionMs(),
+            prefs.effectiveOffsetMs(nowPackage))
         // All still-singing lines publish together; a previous line is
         // not dropped from notification/Dream state when a new one starts.
         val range = ActiveLines.displayRange(lines, pos)
@@ -598,8 +601,16 @@ class OverlayService : Service() {
         wm.addView(col, params)
     }
 
+    /** Notification offset buttons calibrate the current player
+     *  (or the global fallback when no player is known). */
+    private fun nudgeOffset(deltaMs: Long) {
+        prefs.setEffectiveOffsetMs(nowPackage, OffsetCalibration.nudge(
+            prefs.effectiveOffsetMs(nowPackage), deltaMs))
+        syncViewPrefs(); refreshNotification(true)
+    }
+
     private fun syncViewPrefs() {
-        val e = prefs.effect; val o = prefs.offsetMs
+        val e = prefs.effect; val o = prefs.effectiveOffsetMs(nowPackage)
         sharedOffsetMs = o
         val f = prefs.fontActive; val op = prefs.opacity
         val key = listOf(prefs.themeName, prefs.showCard, prefs.showTranslit,
@@ -745,7 +756,8 @@ class OverlayService : Service() {
                                   val durationMs: Long, val positionMs: Long, val playing: Boolean,
                                   val speed: Float = 1f, val reportElapsed: Long = 0L,
                                   val coverBitmap: android.graphics.Bitmap? = null,
-                                  val coverUri: String = "")
+                                  val coverUri: String = "",
+                                  val packageName: String = "")
 
     private var callbackController: MediaController? = null
     private val mediaCallback = object : MediaController.Callback() {
@@ -806,7 +818,8 @@ class OverlayService : Service() {
             NowPlaying(title, artist, album, duration, pos, playing,
                 speed = if (playing) (state?.playbackSpeed ?: 1f) else 0f,
                 reportElapsed = state?.lastPositionUpdateTime ?: 0L,
-                coverBitmap = coverBitmap, coverUri = coverUri)
+                coverBitmap = coverBitmap, coverUri = coverUri,
+                packageName = controller.packageName ?: "")
         } catch (e: SecurityException) { null } catch (e: Exception) { null }
     }
 
@@ -968,6 +981,9 @@ class OverlayService : Service() {
             if (now != null && now.title.isNotBlank()) {
                 noMediaSinceElapsed = 0L
                 nowTitle = now.title; nowArtist = now.artist; nowAlbum = now.album
+                if (nowPackage != now.packageName) {
+                    nowPackage = now.packageName; syncViewPrefs()
+                }
                 AodTrigger.noteTrack(now.playing, now.title)
                 val key = now.artist.lowercase() + "|" + now.title.lowercase()
                 maybeSaveCover(key, now)
@@ -1021,7 +1037,7 @@ class OverlayService : Service() {
                 noMediaSinceElapsed = 0L
                 anchorPlaying = false
                 sharedPlaying = false; sharedAnchorSpeed = 0f
-                nowTitle = ""; nowArtist = ""; nowAlbum = ""
+                nowTitle = ""; nowArtist = ""; nowAlbum = ""; nowPackage = ""
                 nowDurationMs = 0L; currentKey = ""; providerName = ""
                 lyricsView.statusText = ""
                 lyricsView.lines = emptyList()

@@ -391,7 +391,8 @@ class LyricsDreamService : DreamService() {
         val prefs = Prefs(this)
         header = AodHeaderLayout(this)
         lyricsView = LyricsView(this).apply {
-            effect = prefs.effect; offsetMs = prefs.offsetMs
+            effect = prefs.effect
+            offsetMs = prefs.effectiveOffsetMs(OverlayService.nowPackage)
             instrumentalStyle = prefs.instrumentalStyle
             customTemplate =
                 CustomEffects.find(prefs, prefs.effect)?.template ?: ""
@@ -701,7 +702,8 @@ class AodActivity : android.app.Activity() {
                 else prefs.aodBrightness
         }
         val lv = LyricsView(this).apply {
-            effect = prefs.effect; offsetMs = prefs.offsetMs
+            effect = prefs.effect
+            offsetMs = prefs.effectiveOffsetMs(OverlayService.nowPackage)
             instrumentalStyle = prefs.instrumentalStyle
             customTemplate =
                 CustomEffects.find(prefs, prefs.effect)?.template ?: ""
