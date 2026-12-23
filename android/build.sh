@@ -24,10 +24,23 @@ if [ -n "${VERSION_NAME:-}" ] && [ -z "${VERSION_CODE:-}" ]; then
 fi
 VERSION_NAME="${VERSION_NAME:-1.23}"
 VERSION_CODE="${VERSION_CODE:-24}"
+# CI sets REQUIRE_RELEASE_KEYSTORE=1: a missing signing secret must
+# fail the build loudly instead of silently generating a fresh debug
+# keystore whose signature matches nothing already installed.
+if [ "${REQUIRE_RELEASE_KEYSTORE:-}" = "1" ] && [ -z "${RELEASE_KEYSTORE:-}" ]; then
+  echo "ERROR: RELEASE_KEYSTORE is required (REQUIRE_RELEASE_KEYSTORE=1)" >&2
+  echo "Set the MINILYRICS_KEYSTORE_BASE64 / MINILYRICS_KEYSTORE_PASSWORD /" >&2
+  echo "MINILYRICS_KEY_ALIAS / MINILYRICS_KEY_PASSWORD repository secrets." >&2
+  exit 1
+fi
 "$BT/aapt2" compile --dir app/src/main/res -o "$OUT/res.zip"
 "$KOTLINC_HOME/bin/kotlinc" app/src/main/java/com/iqbalrifai/minilyrics/*.kt \
   -classpath "$AJAR" -include-runtime -jvm-target 17 -d "$OUT/classes.jar"
 R8_JAR="$(find "$ANDROID_HOME/cmdline-tools" -name r8.jar | head -1)"
+if [ -n "${RELEASE_KEYSTORE:-}" ] && [ ! -f "$RELEASE_KEYSTORE" ]; then
+  echo "ERROR: RELEASE_KEYSTORE file not found: $RELEASE_KEYSTORE" >&2
+  exit 1
+fi
 if [ ! -f debug.keystore ]; then
   keytool -genkeypair -keystore debug.keystore -storepass android -keypass android \
     -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
