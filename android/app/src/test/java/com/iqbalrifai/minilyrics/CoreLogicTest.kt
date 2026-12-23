@@ -252,5 +252,53 @@ fun main() {
             ShareCard.MAX_LINES - 1)
     }
 
+    run("OffsetCalibration resolves per-player over global fallback") {
+        check(OffsetCalibration.resolve(300, -100) == 300L)
+        check(OffsetCalibration.resolve(null, -100) == -100L)
+        check(OffsetCalibration.resolve(0, 500) == 0L) // explicit 0 wins
+        check(OffsetCalibration.resolve(null, 0) == 0L)
+    }
+
+    run("OffsetCalibration clamps to -2000..+2000 ms") {
+        check(OffsetCalibration.clamp(99999) == 2000L)
+        check(OffsetCalibration.clamp(-99999) == -2000L)
+        check(OffsetCalibration.clamp(123) == 123L)
+        check(OffsetCalibration.resolve(5000, 0) == 2000L)
+        check(OffsetCalibration.resolve(null, -5000) == -2000L)
+        check(OffsetCalibration.nudge(1980, 50) == 2000L)
+        check(OffsetCalibration.nudge(-1980, -50) == -2000L)
+        check(OffsetCalibration.nudge(100, 50) == 150L)
+        check(OffsetCalibration.nudge(100, -50) == 50L)
+    }
+
+    run("OffsetCalibration apply shifts lyric timing, positive earlier") {
+        // Positive offset: lyric position runs ahead of playback,
+        // so the line appears earlier.
+        check(OffsetCalibration.apply(10000, 250) == 10250L)
+        check(OffsetCalibration.apply(10000, -250) == 9750L)
+        check(OffsetCalibration.apply(10000, 0) == 10000L)
+        check(OffsetCalibration.apply(10000, 99999) == 12000L)
+    }
+
+    run("OffsetCalibration player keys and slider mapping") {
+        check(OffsetCalibration.playerKey("com.spotify.music") ==
+            "offset_ms_player_com.spotify.music")
+        check(OffsetCalibration.playerKey("") == null)
+        check(OffsetCalibration.playerKey("  ") == null)
+        check(OffsetCalibration.playerKey(null) == null)
+        check(OffsetCalibration.sliderProgress(-2000) == 0)
+        check(OffsetCalibration.sliderProgress(0) == 2000)
+        check(OffsetCalibration.sliderProgress(2000) == 4000)
+        check(OffsetCalibration.offsetForSlider(0) == -2000L)
+        check(OffsetCalibration.offsetForSlider(2000) == 0L)
+        check(OffsetCalibration.offsetForSlider(4000) == 2000L)
+        // Snapped to 10 ms steps.
+        check(OffsetCalibration.offsetForSlider(2003) == 0L)
+        check(OffsetCalibration.offsetForSlider(2007) == 10L)
+        for (v in listOf(-2000L, -750L, -50L, 0L, 50L, 1230L, 2000L))
+            check(OffsetCalibration.offsetForSlider(
+                OffsetCalibration.sliderProgress(v)) == v)
+    }
+
     println("All $passed core tests passed.")
 }
