@@ -72,6 +72,32 @@ jobs:
           chmod +x android/test.sh
           cd android && ./test.sh
 
+      - name: Prepare release signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.MINILYRICS_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.MINILYRICS_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.MINILYRICS_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.MINILYRICS_KEY_PASSWORD }}
+        run: |
+          missing=""
+          [ -n "$KEYSTORE_BASE64" ] || missing="$missing MINILYRICS_KEYSTORE_BASE64"
+          [ -n "$KEYSTORE_PASSWORD" ] || missing="$missing MINILYRICS_KEYSTORE_PASSWORD"
+          [ -n "$KEY_ALIAS" ] || missing="$missing MINILYRICS_KEY_ALIAS"
+          [ -n "$KEY_PASSWORD" ] || missing="$missing MINILYRICS_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing"
+            echo "Refusing to build with a throwaway debug keystore."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/minilyrics-release.keystore"
+          {
+            echo "RELEASE_KEYSTORE=$RUNNER_TEMP/minilyrics-release.keystore"
+            echo "RELEASE_KEYSTORE_PASS=$KEYSTORE_PASSWORD"
+            echo "RELEASE_KEY_ALIAS=$KEY_ALIAS"
+            echo "RELEASE_KEY_PASS=$KEY_PASSWORD"
+            echo "REQUIRE_RELEASE_KEYSTORE=1"
+          } >> "$GITHUB_ENV"
+
       - name: Build debug and release APKs
         env:
           VERSION_NAME: ${{ steps.version.outputs.version }}
