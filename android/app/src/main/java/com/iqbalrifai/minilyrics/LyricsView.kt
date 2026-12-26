@@ -291,7 +291,13 @@ class LyricsView(ctx: Context) : View(ctx) {
         // Reserved instrumental row above this line (height 0 = none),
         // so the indicator never draws over a lyric line in full mode.
         val gapTop: Float = 0f, val gapHeight: Float = 0f,
-        val gapStartMs: Long = 0L, val gapEndMs: Long = 0L)
+        val gapStartMs: Long = 0L, val gapEndMs: Long = 0L,
+        // Per-word transliteration (ruby) above each main word;
+        // rubySpans[j] = how many words rubyTexts[j] covers.
+        val rubyTexts: Array<String> = emptyArray(),
+        val rubySpans: IntArray = IntArray(0)) {
+        val hasRuby: Boolean get() = rubyTexts.any { it.isNotBlank() }
+    }
     private var fullBlocks: Array<FullBlock> = emptyArray()
     private var prefixMaxEnd = LongArray(0)
     private var fullLayoutChecksum = Int.MIN_VALUE
@@ -637,6 +643,33 @@ class LyricsView(ctx: Context) : View(ctx) {
      * effects; inactive blocks draw pre-joined rows in one drawText each.
      * Backing vocal is Apple Music fade only, never the star.
      */
+    /** Ruby reading centered over its word (or word group), shrunk to
+     *  fit the word width so neighbouring readings never collide. */
+    private fun drawRuby(canvas: Canvas, block: FullBlock, j: Int,
+                         wordX: Float, mainBaseY: Float, effSize: Float,
+                         color: Int, alpha: Int) {
+        val text = block.rubyTexts.getOrNull(j).orEmpty()
+        if (text.isBlank()) return
+        val span = block.rubySpans.getOrElse(j) { 1 }
+        var groupW = 0f
+        for (k in j until min(j + span, block.wordWidths.size))
+            groupW += block.wordWidths[k]
+        val baseRubySize = effSize * 0.34f
+        subPaint.textSize = baseRubySize
+        val measured = subPaint.measureText(text)
+        val fitW = groupW + effSize * 0.24f
+        if (measured > fitW && measured > 0f)
+            subPaint.textSize = max(effSize * 0.20f,
+                baseRubySize * fitW / measured)
+        val tw = subPaint.measureText(text)
+        subPaint.color = color
+        subPaint.alpha = alpha.coerceIn(0, 255)
+        drawHaloText(canvas, text, wordX + (groupW - tw) / 2f,
+            mainBaseY - effSize * 0.94f, subPaint)
+        subPaint.textSize = Config.FONT_SUB * density * 0.85f
+        subPaint.color = theme.sub
+    }
+
     private fun drawBlock(canvas: Canvas, block: FullBlock, line: Line, w: Float,
                           y0: Float, pos: Long, activeSize: Float,
                           alphaFactor: Float, active: Boolean) {
@@ -661,7 +694,9 @@ class LyricsView(ctx: Context) : View(ctx) {
         // Solo / duet singer 2 / group each keep their own colour, also
         // when several lines are active at once.
         val voiceColor = theme.voiceColor(line.vocalType)
-        val mainH = max(block.rowStarts.size, 1) * effSize * 1.28f
+        val rubyH = if (block.hasRuby) effSize * 0.46f else 0f
+        val rowH = effSize * 1.28f + rubyH
+        val mainH = max(block.rowStarts.size, 1) * rowH
         val bgH = if (line.backing.isNotEmpty())
             block.bgRowStarts.size * effSize * 0.78f + effSize * 0.30f else 0f
 
@@ -715,7 +750,7 @@ class LyricsView(ctx: Context) : View(ctx) {
         }
 
         // Main rows under the backing vocal.
-        var baseY = y0 + bgH + effSize * 0.95f
+        var baseY = y0 + bgH + rubyH + effSize * 0.95f
         if (active) {
             var activeWordIdx = -1
             for (j in line.words.indices) {
@@ -738,20 +773,24 @@ class LyricsView(ctx: Context) : View(ctx) {
                             max(1, word.endMs - word.startMs)
                     }
                     val isActiveWord = j == activeWordIdx && pos < word.endMs
+                    drawRuby(canvas, block, j, x, baseY, effSize,
+                        if (p > 0f) voiceColor else theme.sub,
+                        (235f * alphaFactor *
+                            if (p > 0f) 1f else 0.75f).toInt())
                     drawWord(canvas, word, x, baseY, block.wordWidths[j], p,
                         isActiveWord && !line.isBg, effSize, j, voiceColor)
                     if (isActiveWord && !line.isBg && effect == "karaoke_jadul") {
                         drawBall(canvas, prevCenterX, x + block.wordWidths[j] / 2,
-                            baseY - effSize * 0.95f, p, effSize, voiceColor)
+                            baseY - effSize * 0.95f - rubyH, p, effSize, voiceColor)
                     }
                     if (isActiveWord && !line.isBg && effect == "star_bounce") {
                         drawStar(canvas, prevCenterX, x + block.wordWidths[j] / 2,
-                            baseY - effSize * 0.95f, p, effSize, voiceColor)
+                            baseY - effSize * 0.95f - rubyH, p, effSize, voiceColor)
                     }
                     prevCenterX = x + block.wordWidths[j] / 2
                     x += block.wordWidths[j]
                 }
-                baseY += effSize * 1.28f
+                baseY += rowH
             }
         } else {
             val sung = pos >= line.endMs
@@ -769,8 +808,20 @@ class LyricsView(ctx: Context) : View(ctx) {
             for (r in block.rowTexts.indices) {
                 val x = if (line.isBg) block.mainRightEdge - block.rowWidths[r]
                     else alignedX(line.align, block.rowWidths[r], w)
+                if (block.hasRuby) {
+                    val start = block.rowStarts[r]
+                    val end = if (r + 1 < block.rowStarts.size)
+                        block.rowStarts[r + 1] else line.words.size
+                    var wx = x
+                    for (j in start until end) {
+                        drawRuby(canvas, block, j, wx, baseY, effSize,
+                            if (sung) voiceColor else theme.sub,
+                            (220f * alphaFactor).toInt())
+                        wx += block.wordWidths[j]
+                    }
+                }
                 drawHaloText(canvas, block.rowTexts[r], x, baseY, paint)
-                baseY += effSize * 1.28f
+                baseY += rowH
             }
         }
 
@@ -881,13 +932,19 @@ class LyricsView(ctx: Context) : View(ctx) {
             val (ww, rs, rw) = wrapWords(line.words, paint, maxW)
             bgPaint.textSize = effSize * 0.62f
             val (bw, brs, brw) = wrapWords(line.backing, bgPaint, maxW)
-            val translit = if (showTranslit) wrapPlain(line.translit, maxW)
+            val ruby = if (showTranslit && Romanize.needsTranslit(line.text))
+                WordTranslit.align(line.words, line.translit)
+                else line.words.map { "" to 1 }
+            val hasRuby = ruby.any { it.first.isNotBlank() }
+            val translit = if (showTranslit && !hasRuby)
+                wrapPlain(line.translit, maxW)
                 else Pair(emptyArray<String>(), FloatArray(0))
             val translation = if (showTranslation) wrapPlain(line.translation, maxW)
                 else Pair(emptyArray<String>(), FloatArray(0))
             val subRows = translit.first + translation.first
             val subWidths = translit.second + translation.second
-            val mainH = max(rs.size, 1) * effSize * 1.28f
+            val mainH = max(rs.size, 1) * (effSize * 1.28f +
+                if (hasRuby) effSize * 0.46f else 0f)
             val bgH = if (line.backing.isNotEmpty())
                 brs.size * effSize * 0.78f + effSize * 0.30f else 0f
             val subH = if (subRows.isNotEmpty())
@@ -907,7 +964,9 @@ class LyricsView(ctx: Context) : View(ctx) {
             blocks.add(FullBlock(top, height, ww, rs, rw, bw, brs, brw,
                 subRows, subWidths, translit.first.size,
                 rowTexts(line.words, rs), rowTexts(line.backing, brs),
-                mainRightEdge, gapTop, gapHeight, gapStartMs, gapEndMs))
+                mainRightEdge, gapTop, gapHeight, gapStartMs, gapEndMs,
+                ruby.map { it.first }.toTypedArray(),
+                IntArray(ruby.size) { ruby[it].second }))
             top += height
         }
         fullBlocks = blocks.toTypedArray()
