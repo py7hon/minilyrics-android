@@ -78,6 +78,16 @@ object L {
         else -> effect
     }
     val offset get() = "Offset"
+    val offsetHint get() = s("positif = lirik tampil lebih awal",
+        "positive = lyrics shown earlier")
+    val offsetGlobalScope get() = s(
+        "Global (belum ada pemutar terdeteksi, jadi ini fallback semua pemutar)",
+        "Global (no player detected yet, so this is every player's fallback)")
+    fun offsetPlayerScope(pkg: String, globalMs: Long) = s(
+        "Pemutar: $pkg (fallback global $globalMs ms)",
+        "Player: $pkg (global fallback $globalMs ms)")
+    val offsetUseGlobal get() = s("Pakai global", "Use global")
+    val offsetReset get() = s("Reset 0", "Reset 0")
     val fontSize get() = s("Ukuran font", "Font size")
     val translit get() = s("Transliterasi (romaji/romaja/pinyin)", "Transliteration (romaji/romaja/pinyin)")
     val translation get() = s("Terjemahan lirik", "Lyric translation")
