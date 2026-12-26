@@ -300,5 +300,50 @@ fun main() {
                 OffsetCalibration.sliderProgress(v)) == v)
     }
 
+    run("WordTranslit aligns kana romaji per word") {
+        val words = listOf(Word("つづき", 0, 100), Word("は", 100, 200),
+            Word("しない", 200, 300))
+        val ruby = WordTranslit.align(words, "tsudzuki wa shinai")
+        check(ruby.map { it.first } == listOf("tsuzuki", "wa", "shinai")) {
+            "got $ruby" }
+        check(ruby.all { it.second == 1 })
+    }
+
+    run("WordTranslit aligns Hangul romaja per word, latin stays blank") {
+        val words = listOf(Word("사랑", 0, 100), Word(" ", 100, 110),
+            Word("hello", 110, 200))
+        val ruby = WordTranslit.align(words, "")
+        check(ruby[0].first == "sarang") { "got ${ruby[0]}" }
+        check(ruby[1].first.isBlank() && ruby[2].first.isBlank())
+    }
+
+    run("WordTranslit maps provider tokens 1:1 for kanji/Han") {
+        val words = listOf(Word("東京", 0, 100), Word("の", 100, 200),
+            Word("空", 200, 300))
+        val ruby = WordTranslit.align(words, "toukyou no sora")
+        check(ruby.map { it.first } == listOf("toukyou", "no", "sora")) {
+            "got $ruby" }
+    }
+
+    run("WordTranslit groups words when readings are fewer") {
+        // Per-character timings, one pinyin syllable per two-char word.
+        val words = listOf(Word("我", 0, 50), Word("爱", 50, 100),
+            Word("你", 100, 150), Word("们", 150, 200))
+        val ruby = WordTranslit.align(words, "wo ai ni men")
+        check(ruby.map { it.first } == listOf("wo", "ai", "ni", "men"))
+        val grouped = WordTranslit.align(words, "woai nimen")
+        check(grouped[0] == ("woai" to 2)) { "got $grouped" }
+        check(grouped[2] == ("nimen" to 2)) { "got $grouped" }
+        check(grouped[1].first.isBlank() && grouped[3].first.isBlank())
+    }
+
+    run("WordTranslit joins readings when tokens outnumber words") {
+        val words = listOf(Word("明日", 0, 100), Word("天気", 100, 200))
+        val ruby = WordTranslit.align(words, "a shi ta ten ki")
+        check(ruby.all { it.first.isNotBlank() }) { "got $ruby" }
+        check(WordTranslit.align(words, "").all { it.first.isBlank() })
+        check(WordTranslit.align(emptyList(), "x").isEmpty())
+    }
+
     println("All $passed core tests passed.")
 }
