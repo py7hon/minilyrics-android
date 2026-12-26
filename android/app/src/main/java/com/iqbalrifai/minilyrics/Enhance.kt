@@ -487,6 +487,71 @@ object Romanize {
 }
 
 /**
+ * Per-word transliteration (ruby) alignment: romaji/romaja/pinyin sits
+ * above the exact word it belongs to instead of as one sub-line.
+ * Returns one (text, span) per word; span > 1 means the reading covers
+ * that many following words (grouped, drawn centered over the group).
+ * Blank text = nothing above that word.
+ */
+object WordTranslit {
+    fun align(words: List<Word>, translit: String): List<Pair<String, Int>> {
+        val blank = words.map { "" to 1 }
+        val idx = words.indices.filter { words[it].text.isNotBlank() }
+        if (idx.isEmpty()) return blank
+        // 1) Local per-word reading (kana -> romaji, Hangul -> romaja):
+        //    exact by construction when every CJK word converts.
+        val local = idx.map { Romanize.local(words[it].text.trim()) }
+        val cjk = idx.map { Romanize.needsTranslit(words[it].text) }
+        if (cjk.any { it } && idx.indices.all { !cjk[it] || local[it].isNotBlank() }) {
+            val out = blank.toMutableList()
+            idx.forEachIndexed { k, wi -> if (cjk[k]) out[wi] = local[k] to 1 }
+            return out
+        }
+        // 2) Provider/remote transliteration line: split into tokens and
+        //    map onto words. Equal counts map 1:1; otherwise group by
+        //    character proportion so readings stay over their words.
+        val tokens = translit.trim().split(Regex("\\s+"))
+            .filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return blank
+        val out = blank.toMutableList()
+        if (tokens.size == idx.size) {
+            idx.forEachIndexed { k, wi -> out[wi] = tokens[k] to 1 }
+            return out
+        }
+        if (tokens.size > idx.size) {
+            // More readings than words: join each word's share.
+            var from = 0
+            idx.forEachIndexed { k, wi ->
+                val to = if (k == idx.lastIndex) tokens.size
+                    else ((k + 1) * tokens.size) / idx.size
+                out[wi] = tokens.subList(from, maxOf(to, from + 1))
+                    .joinToString(" ") to 1
+                from = maxOf(to, from + 1)
+            }
+            return out
+        }
+        // Fewer readings than words (e.g. one pinyin syllable over a
+        // two-character word split into per-character timings): group
+        // consecutive words per token, proportional to word length.
+        val weights = idx.map { maxOf(1, words[it].text.trim().length) }
+        val total = weights.sum().toDouble()
+        var start = 0; var acc = 0.0
+        for (ti in tokens.indices) {
+            val target = total * (ti + 1) / tokens.size
+            var end = start
+            while (end < idx.size - (tokens.size - ti - 1)) {
+                acc += weights[end]; end++
+                if (acc >= target) break
+            }
+            if (end == start) { acc += weights[end]; end++ }
+            out[idx[start]] = tokens[ti] to (end - start)
+            start = end
+        }
+        return out
+    }
+}
+
+/**
  * Transliteration + translation enrichment. Provider sub-line first, then local
  * kana/Hangul, then Google gtx (dt=rm / dt=t) batched, MyMemory fallback for
  * translation. Cached per track+language+toggles. Gentle: chunked requests,
